@@ -87,6 +87,7 @@ internal class WsClient<C>(
                     session.close(request.closeWithin, ResetCode(0))
                     if (inbox.state.value is StreamState.Open) runner.cancel()
                     runner.join()
+                    inbox.discardAll()
                 }
             }
         }
@@ -307,6 +308,18 @@ internal class Inbox<C>(
         if (ended.compareAndSet(null, end)) {
             wake()
             if (head.load() == tail.load()) flow.value = StreamState.Ended(end)
+        }
+    }
+
+    /** Releases every message nobody received. After the last receiver returned. */
+    fun discardAll() {
+        while (true) {
+            val h = head.load()
+            if (h == tail.load()) return
+            val slot = h % capacity
+            items[slot]?.release()
+            items[slot] = null
+            head.store(h + 1)
         }
     }
 

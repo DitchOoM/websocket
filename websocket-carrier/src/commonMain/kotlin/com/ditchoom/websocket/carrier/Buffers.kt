@@ -91,6 +91,7 @@ internal class KeptPool(
     private val factory: BufferFactory,
 ) {
     private val free = AtomicReference<PooledKept?>(null)
+    private val closed = AtomicInt(0)
 
     /** Bytes `[from, from + length)` of [source] copied into a recycled buffer, as a [Kept]. Lane only. */
     fun copyOf(
@@ -130,12 +131,19 @@ internal class KeptPool(
         while (true) {
             val head = free.load()
             node.next = head
-            if (free.compareAndSet(head, node)) return
+            if (free.compareAndSet(head, node)) break
         }
+        // Released after the pool closed (a receiver draining after the end): free it here, not on a dead stack.
+        if (closed.load() == 1) freeAll()
     }
 
-    /** Frees every pooled buffer. Lane only, once nothing else pushes. */
+    /** Frees every pooled buffer now and each one released later. Lane only. */
     fun close() {
+        closed.store(1)
+        freeAll()
+    }
+
+    private fun freeAll() {
         var node = free.exchange(null)
         while (node != null) {
             node.store.freeNativeMemory()

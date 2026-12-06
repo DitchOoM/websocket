@@ -158,7 +158,9 @@ private class Staging {
         out: PlatformBuffer,
         mode: Int,
     ): Int {
-        val bb = (out.unwrapFully() as BaseJvmBuffer).byteBuffer
+        val own = (out.unwrapFully() as? BaseJvmBuffer)?.byteBuffer
+        if (own == null) return viaArray(out) { a -> deflater.deflate(a, 0, a.size, mode) }
+        val bb = own
         if (byteBuffers) {
             try {
                 val at = bb.position()
@@ -180,7 +182,9 @@ private class Staging {
         inflater: Inflater,
         out: PlatformBuffer,
     ): Int {
-        val bb = (out.unwrapFully() as BaseJvmBuffer).byteBuffer
+        val own = (out.unwrapFully() as? BaseJvmBuffer)?.byteBuffer
+        if (own == null) return viaArray(out) { a -> inflater.inflate(a, 0, a.size) }
+        val bb = own
         if (byteBuffers) {
             try {
                 val at = bb.position()
@@ -195,6 +199,20 @@ private class Staging {
         val n = inflater.inflate(tmp, 0, tmp.size)
         bb.put(tmp, 0, n)
         bb.position(bb.position() - n)
+        return n
+    }
+
+    /** Output into a buffer with no ByteBuffer of its own (a caller's factory): through an array, then written back. */
+    private inline fun viaArray(
+        out: PlatformBuffer,
+        produce: (ByteArray) -> Int,
+    ): Int {
+        @Suppress("NoByteArrayInProd") // java.util.zip writes arrays; this buffer offers no ByteBuffer
+        val tmp = ByteArray(out.remaining())
+        val n = produce(tmp)
+        val at = out.position()
+        out.writeBytes(tmp, 0, n)
+        out.position(at)
         return n
     }
 

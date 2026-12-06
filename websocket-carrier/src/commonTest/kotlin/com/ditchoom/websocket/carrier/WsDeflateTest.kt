@@ -1,0 +1,159 @@
+package com.ditchoom.websocket.carrier
+
+import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.managed
+import com.ditchoom.sansio.End
+import com.ditchoom.sansio.Limit
+import com.ditchoom.sansio.Mark
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class WsDeflateTest {
+    private val deflating = WsRequest("example.com", "/").withCompression(PerMessageDeflate.Default)
+
+    /** What a server sends for [text]: raw deflate, sync-flushed, tail stripped (RFC 7692 §7.2.1). */
+    private class ServerDeflater {
+        private val d = newDeflater(6, 15)
+
+        fun message(bytes: ByteArray): ByteArray {
+            val out = Growable(BufferFactory.managed(), 1024, Long.MAX_VALUE)
+            check(d.deflate(bytes.buffer(), out, flush = true))
+            val all = ByteArray(out.writeAt) { out.buffer[it] }
+            check(all.size >= 4 && all.copyOfRange(all.size - 4, all.size).contentEquals(byteArrayOf(0, 0, -1, -1)))
+            return all.copyOf(all.size - 4)
+        }
+    }
+
+    private fun inflateAll(
+        inflater: WsInflater,
+        payload: ByteArray,
+    ): ByteArray {
+        val out = Growable(BufferFactory.managed(), 1024, Long.MAX_VALUE)
+        assertEquals(WsInflater.INFLATED, inflater.inflate((payload + byteArrayOf(0, 0, -1, -1)).buffer(), out))
+        return ByteArray(out.writeAt) { out.buffer[it] }
+    }
+
+    @Test
+    fun offerIsInTheRequest() {
+        val req = Rig(deflating).requestText().lowercase()
+        assertTrue("sec-websocket-extensions: permessage-deflate" in req, req)
+        assertEquals(deflatesWithNarrowWindow, "client_max_window_bits" in req, req)
+    }
+
+    @Test
+    fun compressedMessagesArriveInflatedAcrossTheSharedContext() {
+        val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
+        val server = ServerDeflater()
+        val text = "hello hello hello hello ".repeat(40)
+        rig.feed(serverFrame(1, server.message(text.encodeToByteArray()), rsv1 = true))
+        rig.feed(serverFrame(1, server.message(text.encodeToByteArray()), rsv1 = true))
+        assertEquals(listOf(text, text), rig.above.messages.map { it.second })
+    }
+
+    @Test
+    fun compressedMessageSplitAcrossFragmentsAndReads() {
+        val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
+        val text = (0 until 5000).joinToString(",")
+        val z = ServerDeflater().message(text.encodeToByteArray())
+        val half = z.size / 2
+        val bytes = serverFrame(1, z.copyOf(half), fin = false, rsv1 = true) + serverFrame(0, z.copyOfRange(half, z.size))
+        bytes.toList().chunked(7).forEach { rig.feed(it.toByteArray()) }
+        assertEquals(listOf(text), rig.above.messages.map { it.second })
+    }
+
+    @Test
+    fun sendsAreCompressedAndInflateBack() {
+        val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
+        val inflater = newInflater()
+        val body = "abcabcabcabc".repeat(100).encodeToByteArray()
+        repeat(3) {
+            rig.above.sends += body to Mark.EndOfMessage
+            rig.h.flush()
+            val frame = rig.frames().single()
+            assertTrue(frame.rsv1)
+            assertTrue(frame.payload.size < body.size / 4, "${frame.payload.size}")
+            assertContentEquals(body, inflateAll(inflater, frame.payload))
+        }
+    }
+
+    @Test
+    fun emptyCompressedMessage() {
+        val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
+        rig.feed(serverFrame(2, byteArrayOf(0), rsv1 = true))
+        assertEquals(listOf(0), rig.above.messageBytes.map { it.size })
+        rig.above.sends += ByteArray(0) to Mark.EndOfMessage
+        rig.h.flush()
+        val frame = rig.frames().single()
+        assertTrue(frame.rsv1)
+        assertContentEquals(ByteArray(0), inflateAll(newInflater(), frame.payload))
+    }
+
+    /** B4: the old client handed a frame it could not inflate up as data. */
+    @Test
+    fun b4CorruptCompressedFrameFailsWith1007AndDeliversNothing() {
+        val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
+        rig.feed(serverFrame(2, byteArrayOf(-1, -1, -1, -1, 1, 2, 3), rsv1 = true))
+        assertTrue(rig.above.messageBytes.isEmpty(), "delivered ${rig.above.messageBytes.map { it.size }}")
+        assertContentEquals(closePayload(1007), rig.frames().single().payload)
+        rig.h.lose()
+        val end = rig.above.ends.single()
+        assertTrue(end is End.Failed.Protocol.Violation<*>, "$end")
+        assertEquals(WsViolation.InflateFailed, end.detail)
+    }
+
+    @Test
+    fun compressionBombStopsAtTheMessageBound() {
+        val rig = Rig(deflating, maxMessageBytes = 100_000).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
+        val z = ServerDeflater().message(ByteArray(1_000_000))
+        assertTrue(z.size < 10_000)
+        rig.feed(serverFrame(2, z, rsv1 = true))
+        assertTrue(rig.above.messageBytes.isEmpty())
+        assertContentEquals(closePayload(1009), rig.frames().single().payload)
+        rig.h.lose()
+        val end = rig.above.ends.single()
+        assertTrue(end is End.Failed.Bound.Overrun, "$end")
+        assertEquals<Any>(Limit.MessageBytes, end.which)
+    }
+
+    @Test
+    fun rsv1WithoutNegotiationIsAProtocolError() {
+        val rig = Rig(deflating).open()
+        rig.feed(serverFrame(2, byteArrayOf(0), rsv1 = true))
+        assertContentEquals(closePayload(1002), rig.frames().single().payload)
+    }
+
+    /**
+     * B5: the old client accepted `client_max_window_bits=8` on Linux and JS and deflated with a 15-bit window anyway.
+     * Where zlib takes the window (non-JVM) the offer is made and 8 means sending uncompressed (zlib cannot do 8 for
+     * raw deflate); where it cannot (JVM) nothing is offered, so a server that names it broke the negotiation.
+     */
+    @Test
+    fun b5WindowBits8IsHonouredOrRefused() {
+        val rig = Rig(deflating)
+        val req = rig.requestText()
+        rig.h.feed(rig.response(req, "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits=8\r\n"))
+        rig.h.room(1 shl 20)
+        if (deflatesWithNarrowWindow) {
+            assertTrue(rig.above.ends.isEmpty(), "${rig.above.ends}")
+            rig.above.sends += "abcabcabc".encodeToByteArray() to Mark.EndOfMessage
+            rig.h.flush()
+            val frame = rig.frames().single()
+            assertFalse(frame.rsv1, "sent compressed with a window the server did not allow")
+            assertEquals("abcabcabc", frame.payload.decodeToString())
+        } else {
+            val end = rig.above.ends.single()
+            assertTrue(end is End.Failed.Link.Refused, "$end")
+            assertEquals(HandshakeFault.DeflateParameters, (end.detail as WsRefusal.Invalid).fault)
+        }
+    }
+
+    @Test
+    fun serverWindowBits8InflatesFine() {
+        val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate; server_max_window_bits=8\r\n")
+        rig.feed(serverFrame(1, ServerDeflater().message("x".repeat(500).encodeToByteArray()), rsv1 = true))
+        assertEquals(listOf("x".repeat(500)), rig.above.messages.map { it.second })
+    }
+}
