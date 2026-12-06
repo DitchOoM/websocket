@@ -98,8 +98,8 @@ kotlin {
             dependsOn(commonMain.get())
         }
         jsMain.get().dependsOn(nonJvmMain)
-        if (hostOs.family.isAppleFamily) appleMain.get().dependsOn(nonJvmMain)
-        if (hostOs == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_X64) linuxMain.get().dependsOn(nonJvmMain)
+        // Native inflates through buffer-compression too; JS has its own inflater (jsMain).
+        nativeMain.get().dependsOn(nonJvmMain)
         val androidUnitTest by getting {
             dependencies {
                 implementation(kotlin("test"))
@@ -200,4 +200,14 @@ mavenPublishing {
             url.set(siteUrl)
         }
     }
+}
+
+// The allocation gate again with C1 only: a zero that holds only thanks to C2's escape analysis is not a zero.
+val jvmTestC1 by tasks.registering(Test::class) {
+    val jvmTest = tasks.named<Test>("jvmTest").get()
+    testClassesDirs = jvmTest.testClassesDirs
+    classpath = jvmTest.classpath
+    javaLauncher.set(jvmTest.javaLauncher)
+    jvmArgs("-XX:TieredStopAtLevel=1")
+    filter { includeTestsMatching("*AllocationGate*") }
 }

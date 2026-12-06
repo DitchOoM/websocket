@@ -17,10 +17,8 @@ internal actual fun newDeflater(
     windowBits: Int,
 ): WsDeflater = ZlibDeflater(level, windowBits)
 
-internal actual fun newInflater(): WsInflater = ZlibInflater()
-
 /** Output chunk size asked of buffer-compression; its chunks are copied into the carrier's bytes at once. */
-private const val CHUNK = 16 * 1024
+internal const val CHUNK = 16 * 1024
 
 /**
  * buffer-compression's zlib (Apple and Linux through cinterop, Node through its zlib handle), reused as it is: each
@@ -74,7 +72,8 @@ private class ZlibDeflater(
     override fun close() = compressor.close()
 }
 
-private class ZlibInflater : WsInflater {
+/** buffer-compression's inflater: Apple and Linux (on Node it aborts the process on corrupt input; see jsMain). */
+internal class ZlibInflater : WsInflater {
     private val decompressor =
         StreamingDecompressor.create(
             algorithm = CompressionAlgorithm.Raw,
