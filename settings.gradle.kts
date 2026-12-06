@@ -10,6 +10,7 @@ rootProject.name = "websocket"
 include(":benchmark")
 include(":websocket-tcp")
 include(":websocket-apple")
+include(":websocket-carrier")
 
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
