@@ -32,6 +32,12 @@ repositories {
 val hostOs = org.jetbrains.kotlin.konan.target.HostManager.host
 
 kotlin {
+    // Public API dump per host, as socket keeps it: api/macos on Apple hosts, api/linux on Linux.
+    @OptIn(org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation::class)
+    abiValidation {
+        val host = if (hostOs.family.isAppleFamily) "macos" else "linux"
+        referenceDumpDir.set(layout.projectDirectory.dir("api/$host"))
+    }
     jvmToolchain(21)
 
     androidTarget {

@@ -1,0 +1,444 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64, js, macosArm64, tvosArm64, tvosSimulatorArm64, watchosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.ditchoom:websocket-carrier>
+abstract interface <#A: kotlin/Any?> com.ditchoom.websocket.carrier/WsCodes { // com.ditchoom.websocket.carrier/WsCodes|null[0]
+    abstract fun of(kotlin/Int): #A // com.ditchoom.websocket.carrier/WsCodes.of|of(kotlin.Int){}[0]
+    abstract fun raw(#A): kotlin/Int // com.ditchoom.websocket.carrier/WsCodes.raw|raw(1:0){}[0]
+
+    final object Companion { // com.ditchoom.websocket.carrier/WsCodes.Companion|null[0]
+        final val Standard // com.ditchoom.websocket.carrier/WsCodes.Companion.Standard|{}Standard[0]
+            final fun <get-Standard>(): com.ditchoom.websocket.carrier/WsCodes<com.ditchoom.websocket.carrier/WsCloseCode> // com.ditchoom.websocket.carrier/WsCodes.Companion.Standard.<get-Standard>|<get-Standard>(){}[0]
+    }
+}
+
+abstract interface com.ditchoom.websocket.carrier/WsMessage { // com.ditchoom.websocket.carrier/WsMessage|null[0]
+    abstract val bytes // com.ditchoom.websocket.carrier/WsMessage.bytes|{}bytes[0]
+        abstract fun <get-bytes>(): com.ditchoom.buffer/ReadBuffer // com.ditchoom.websocket.carrier/WsMessage.bytes.<get-bytes>|<get-bytes>(){}[0]
+    abstract val kind // com.ditchoom.websocket.carrier/WsMessage.kind|{}kind[0]
+        abstract fun <get-kind>(): com.ditchoom.websocket.carrier/WsKind // com.ditchoom.websocket.carrier/WsMessage.kind.<get-kind>|<get-kind>(){}[0]
+
+    abstract fun text(): kotlin/String // com.ditchoom.websocket.carrier/WsMessage.text|text(){}[0]
+}
+
+abstract interface com.ditchoom.websocket.carrier/WsMessages { // com.ditchoom.websocket.carrier/WsMessages|null[0]
+    abstract val receiving // com.ditchoom.websocket.carrier/WsMessages.receiving|{}receiving[0]
+        abstract fun <get-receiving>(): com.ditchoom.websocket.carrier/WsKind // com.ditchoom.websocket.carrier/WsMessages.receiving.<get-receiving>|<get-receiving>(){}[0]
+
+    abstract fun closeWith(kotlin/Int, kotlin/String) // com.ditchoom.websocket.carrier/WsMessages.closeWith|closeWith(kotlin.Int;kotlin.String){}[0]
+    abstract fun sending(com.ditchoom.websocket.carrier/WsKind) // com.ditchoom.websocket.carrier/WsMessages.sending|sending(com.ditchoom.websocket.carrier.WsKind){}[0]
+}
+
+sealed interface com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode|null[0]
+    abstract val raw // com.ditchoom.websocket.carrier/WsCloseCode.raw|{}raw[0]
+        abstract fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.raw.<get-raw>|<get-raw>(){}[0]
+
+    final class Private : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.Private|null[0]
+        constructor <init>(kotlin/Int) // com.ditchoom.websocket.carrier/WsCloseCode.Private.<init>|<init>(kotlin.Int){}[0]
+
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.Private.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.Private.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket.carrier/WsCloseCode.Private.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.Private.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.Private.toString|toString(){}[0]
+    }
+
+    final class Registered : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.Registered|null[0]
+        constructor <init>(kotlin/Int) // com.ditchoom.websocket.carrier/WsCloseCode.Registered.<init>|<init>(kotlin.Int){}[0]
+
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.Registered.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.Registered.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket.carrier/WsCloseCode.Registered.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.Registered.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.Registered.toString|toString(){}[0]
+    }
+
+    final class Unrecognized : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.Unrecognized|null[0]
+        constructor <init>(kotlin/Int) // com.ditchoom.websocket.carrier/WsCloseCode.Unrecognized.<init>|<init>(kotlin.Int){}[0]
+
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.Unrecognized.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.Unrecognized.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket.carrier/WsCloseCode.Unrecognized.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.Unrecognized.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.Unrecognized.toString|toString(){}[0]
+    }
+
+    final object Abnormal : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.Abnormal|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.Abnormal.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.Abnormal.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.Abnormal.toString|toString(){}[0]
+    }
+
+    final object GoingAway : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.GoingAway|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.GoingAway.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.GoingAway.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.GoingAway.toString|toString(){}[0]
+    }
+
+    final object InternalError : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.InternalError|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.InternalError.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.InternalError.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.InternalError.toString|toString(){}[0]
+    }
+
+    final object InvalidPayload : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.InvalidPayload|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.InvalidPayload.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.InvalidPayload.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.InvalidPayload.toString|toString(){}[0]
+    }
+
+    final object MandatoryExtension : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.MandatoryExtension|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.MandatoryExtension.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.MandatoryExtension.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.MandatoryExtension.toString|toString(){}[0]
+    }
+
+    final object MessageTooBig : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.MessageTooBig|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.MessageTooBig.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.MessageTooBig.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.MessageTooBig.toString|toString(){}[0]
+    }
+
+    final object NoStatus : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.NoStatus|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.NoStatus.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.NoStatus.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.NoStatus.toString|toString(){}[0]
+    }
+
+    final object Normal : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.Normal|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.Normal.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.Normal.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.Normal.toString|toString(){}[0]
+    }
+
+    final object PolicyViolation : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.PolicyViolation|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.PolicyViolation.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.PolicyViolation.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.PolicyViolation.toString|toString(){}[0]
+    }
+
+    final object ProtocolError : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.ProtocolError|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.ProtocolError.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.ProtocolError.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.ProtocolError.toString|toString(){}[0]
+    }
+
+    final object UnsupportedData : com.ditchoom.websocket.carrier/WsCloseCode { // com.ditchoom.websocket.carrier/WsCloseCode.UnsupportedData|null[0]
+        final val raw // com.ditchoom.websocket.carrier/WsCloseCode.UnsupportedData.raw|{}raw[0]
+            final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/WsCloseCode.UnsupportedData.raw.<get-raw>|<get-raw>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCloseCode.UnsupportedData.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.ditchoom.websocket.carrier/WsCompression { // com.ditchoom.websocket.carrier/WsCompression|null[0]
+    final object Off : com.ditchoom.websocket.carrier/WsCompression { // com.ditchoom.websocket.carrier/WsCompression.Off|null[0]
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsCompression.Off.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.ditchoom.websocket.carrier/WsRefusal : com.ditchoom.sansio/EndDetail { // com.ditchoom.websocket.carrier/WsRefusal|null[0]
+    final class Invalid : com.ditchoom.websocket.carrier/WsRefusal { // com.ditchoom.websocket.carrier/WsRefusal.Invalid|null[0]
+        constructor <init>(com.ditchoom.websocket.carrier/HandshakeFault) // com.ditchoom.websocket.carrier/WsRefusal.Invalid.<init>|<init>(com.ditchoom.websocket.carrier.HandshakeFault){}[0]
+
+        final val fault // com.ditchoom.websocket.carrier/WsRefusal.Invalid.fault|{}fault[0]
+            final fun <get-fault>(): com.ditchoom.websocket.carrier/HandshakeFault // com.ditchoom.websocket.carrier/WsRefusal.Invalid.fault.<get-fault>|<get-fault>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsRefusal.Invalid.toString|toString(){}[0]
+    }
+
+    final class Status : com.ditchoom.websocket.carrier/WsRefusal { // com.ditchoom.websocket.carrier/WsRefusal.Status|null[0]
+        constructor <init>(com.ditchoom.http/Status) // com.ditchoom.websocket.carrier/WsRefusal.Status.<init>|<init>(com.ditchoom.http.Status){}[0]
+
+        final val status // com.ditchoom.websocket.carrier/WsRefusal.Status.status|{}status[0]
+            final fun <get-status>(): com.ditchoom.http/Status // com.ditchoom.websocket.carrier/WsRefusal.Status.status.<get-status>|<get-status>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsRefusal.Status.toString|toString(){}[0]
+    }
+}
+
+final class <#A: kotlin/Any?> com.ditchoom.websocket.carrier/WebSocket : com.ditchoom.sansio.call/ReceiveStream<com.ditchoom.websocket.carrier/WsMessage, #A> { // com.ditchoom.websocket.carrier/WebSocket|null[0]
+    final val state // com.ditchoom.websocket.carrier/WebSocket.state|{}state[0]
+        final fun <get-state>(): kotlinx.coroutines.flow/StateFlow<com.ditchoom.sansio.call/StreamState<#A>> // com.ditchoom.websocket.carrier/WebSocket.state.<get-state>|<get-state>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WebSocket.toString|toString(){}[0]
+    final suspend fun <#A1: kotlin/Any?> receive(kotlin.coroutines/SuspendFunction1<com.ditchoom.websocket.carrier/WsMessage, #A1>): com.ditchoom.sansio.call/Received<#A1, #A> // com.ditchoom.websocket.carrier/WebSocket.receive|receive(kotlin.coroutines.SuspendFunction1<com.ditchoom.websocket.carrier.WsMessage,0:0>){0§<kotlin.Any?>}[0]
+    final suspend fun close(#A, kotlin/String): com.ditchoom.sansio/End<#A> // com.ditchoom.websocket.carrier/WebSocket.close|close(1:0;kotlin.String){}[0]
+    final suspend fun receiveEach(kotlin.coroutines/SuspendFunction1<com.ditchoom.websocket.carrier/WsMessage, kotlin/Unit>): com.ditchoom.sansio/End<#A> // com.ditchoom.websocket.carrier/WebSocket.receiveEach|receiveEach(kotlin.coroutines.SuspendFunction1<com.ditchoom.websocket.carrier.WsMessage,kotlin.Unit>){}[0]
+    final suspend fun send(com.ditchoom.buffer/ReadBuffer, com.ditchoom.websocket.carrier/WsKind): com.ditchoom.sansio.call/Sent<#A> // com.ditchoom.websocket.carrier/WebSocket.send|send(com.ditchoom.buffer.ReadBuffer;com.ditchoom.websocket.carrier.WsKind){}[0]
+    final suspend fun send(kotlin/String): com.ditchoom.sansio.call/Sent<#A> // com.ditchoom.websocket.carrier/WebSocket.send|send(kotlin.String){}[0]
+
+    final object Companion { // com.ditchoom.websocket.carrier/WebSocket.Companion|null[0]
+        final fun <#A2: kotlin/Any?> carrier(com.ditchoom.websocket.carrier/WsRequest, com.ditchoom.websocket.carrier/WsCodes<#A2>, com.ditchoom.sansio/Limits): com.ditchoom.sansio/Carrier // com.ditchoom.websocket.carrier/WebSocket.Companion.carrier|carrier(com.ditchoom.websocket.carrier.WsRequest;com.ditchoom.websocket.carrier.WsCodes<0:0>;com.ditchoom.sansio.Limits){0§<kotlin.Any?>}[0]
+        final fun carrier(com.ditchoom.websocket.carrier/WsRequest): com.ditchoom.sansio/Carrier // com.ditchoom.websocket.carrier/WebSocket.Companion.carrier|carrier(com.ditchoom.websocket.carrier.WsRequest){}[0]
+        final fun over(com.ditchoom.sansio/Transport, com.ditchoom.sansio/Carrier): com.ditchoom.sansio/Transport // com.ditchoom.websocket.carrier/WebSocket.Companion.over|over(com.ditchoom.sansio.Transport;com.ditchoom.sansio.Carrier){}[0]
+        final fun over(com.ditchoom.sansio/Transport, com.ditchoom.websocket.carrier/WsRequest): com.ditchoom.sansio/Transport // com.ditchoom.websocket.carrier/WebSocket.Companion.over|over(com.ditchoom.sansio.Transport;com.ditchoom.websocket.carrier.WsRequest){}[0]
+        final suspend fun <#A2: kotlin/Any?, #B2: kotlin/Any?> connect(com.ditchoom.sansio/Transport, com.ditchoom.websocket.carrier/WsRequest, com.ditchoom.websocket.carrier/WsCodes<#A2>, com.ditchoom.sansio/Limits, kotlin.coroutines/SuspendFunction2<kotlinx.coroutines/CoroutineScope, com.ditchoom.websocket.carrier/WebSocket<#A2>, #B2>): #B2 // com.ditchoom.websocket.carrier/WebSocket.Companion.connect|connect(com.ditchoom.sansio.Transport;com.ditchoom.websocket.carrier.WsRequest;com.ditchoom.websocket.carrier.WsCodes<0:0>;com.ditchoom.sansio.Limits;kotlin.coroutines.SuspendFunction2<kotlinx.coroutines.CoroutineScope,com.ditchoom.websocket.carrier.WebSocket<0:0>,0:1>){0§<kotlin.Any?>;1§<kotlin.Any?>}[0]
+        final suspend fun <#A2: kotlin/Any?> connect(com.ditchoom.sansio/Transport, com.ditchoom.websocket.carrier/WsRequest, kotlin.coroutines/SuspendFunction2<kotlinx.coroutines/CoroutineScope, com.ditchoom.websocket.carrier/WebSocket<com.ditchoom.websocket.carrier/WsCloseCode>, #A2>): #A2 // com.ditchoom.websocket.carrier/WebSocket.Companion.connect|connect(com.ditchoom.sansio.Transport;com.ditchoom.websocket.carrier.WsRequest;kotlin.coroutines.SuspendFunction2<kotlinx.coroutines.CoroutineScope,com.ditchoom.websocket.carrier.WebSocket<com.ditchoom.websocket.carrier.WsCloseCode>,0:0>){0§<kotlin.Any?>}[0]
+    }
+}
+
+final class com.ditchoom.websocket.carrier/DeflateLevelOutOfRange : kotlin/IllegalArgumentException { // com.ditchoom.websocket.carrier/DeflateLevelOutOfRange|null[0]
+    constructor <init>(kotlin/Int) // com.ditchoom.websocket.carrier/DeflateLevelOutOfRange.<init>|<init>(kotlin.Int){}[0]
+
+    final val level // com.ditchoom.websocket.carrier/DeflateLevelOutOfRange.level|{}level[0]
+        final fun <get-level>(): kotlin/Int // com.ditchoom.websocket.carrier/DeflateLevelOutOfRange.level.<get-level>|<get-level>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/DeflateLevelOutOfRange.toString|toString(){}[0]
+}
+
+final class com.ditchoom.websocket.carrier/HandshakeEnded : com.ditchoom.sansio/EndDetail { // com.ditchoom.websocket.carrier/HandshakeEnded|null[0]
+    constructor <init>(com.ditchoom.sansio/End<*>) // com.ditchoom.websocket.carrier/HandshakeEnded.<init>|<init>(com.ditchoom.sansio.End<*>){}[0]
+
+    final val end // com.ditchoom.websocket.carrier/HandshakeEnded.end|{}end[0]
+        final fun <get-end>(): com.ditchoom.sansio/End<*> // com.ditchoom.websocket.carrier/HandshakeEnded.end.<get-end>|<get-end>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/HandshakeEnded.toString|toString(){}[0]
+}
+
+final class com.ditchoom.websocket.carrier/HandshakeFault { // com.ditchoom.websocket.carrier/HandshakeFault|null[0]
+    final val id // com.ditchoom.websocket.carrier/HandshakeFault.id|{}id[0]
+        final fun <get-id>(): kotlin/Int // com.ditchoom.websocket.carrier/HandshakeFault.id.<get-id>|<get-id>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/HandshakeFault.toString|toString(){}[0]
+
+    final object Companion { // com.ditchoom.websocket.carrier/HandshakeFault.Companion|null[0]
+        final val Accept // com.ditchoom.websocket.carrier/HandshakeFault.Companion.Accept|{}Accept[0]
+            final fun <get-Accept>(): com.ditchoom.websocket.carrier/HandshakeFault // com.ditchoom.websocket.carrier/HandshakeFault.Companion.Accept.<get-Accept>|<get-Accept>(){}[0]
+        final val Connection // com.ditchoom.websocket.carrier/HandshakeFault.Companion.Connection|{}Connection[0]
+            final fun <get-Connection>(): com.ditchoom.websocket.carrier/HandshakeFault // com.ditchoom.websocket.carrier/HandshakeFault.Companion.Connection.<get-Connection>|<get-Connection>(){}[0]
+        final val DeflateParameters // com.ditchoom.websocket.carrier/HandshakeFault.Companion.DeflateParameters|{}DeflateParameters[0]
+            final fun <get-DeflateParameters>(): com.ditchoom.websocket.carrier/HandshakeFault // com.ditchoom.websocket.carrier/HandshakeFault.Companion.DeflateParameters.<get-DeflateParameters>|<get-DeflateParameters>(){}[0]
+        final val Extension // com.ditchoom.websocket.carrier/HandshakeFault.Companion.Extension|{}Extension[0]
+            final fun <get-Extension>(): com.ditchoom.websocket.carrier/HandshakeFault // com.ditchoom.websocket.carrier/HandshakeFault.Companion.Extension.<get-Extension>|<get-Extension>(){}[0]
+        final val Subprotocol // com.ditchoom.websocket.carrier/HandshakeFault.Companion.Subprotocol|{}Subprotocol[0]
+            final fun <get-Subprotocol>(): com.ditchoom.websocket.carrier/HandshakeFault // com.ditchoom.websocket.carrier/HandshakeFault.Companion.Subprotocol.<get-Subprotocol>|<get-Subprotocol>(){}[0]
+        final val Upgrade // com.ditchoom.websocket.carrier/HandshakeFault.Companion.Upgrade|{}Upgrade[0]
+            final fun <get-Upgrade>(): com.ditchoom.websocket.carrier/HandshakeFault // com.ditchoom.websocket.carrier/HandshakeFault.Companion.Upgrade.<get-Upgrade>|<get-Upgrade>(){}[0]
+    }
+}
+
+final class com.ditchoom.websocket.carrier/KeptPastOffered : kotlin/IllegalStateException { // com.ditchoom.websocket.carrier/KeptPastOffered|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int) // com.ditchoom.websocket.carrier/KeptPastOffered.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val length // com.ditchoom.websocket.carrier/KeptPastOffered.length|{}length[0]
+        final fun <get-length>(): kotlin/Int // com.ditchoom.websocket.carrier/KeptPastOffered.length.<get-length>|<get-length>(){}[0]
+    final val unread // com.ditchoom.websocket.carrier/KeptPastOffered.unread|{}unread[0]
+        final fun <get-unread>(): kotlin/Int // com.ditchoom.websocket.carrier/KeptPastOffered.unread.<get-unread>|<get-unread>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/KeptPastOffered.toString|toString(){}[0]
+}
+
+final class com.ditchoom.websocket.carrier/PerMessageDeflate : com.ditchoom.websocket.carrier/WsCompression { // com.ditchoom.websocket.carrier/PerMessageDeflate|null[0]
+    final val client // com.ditchoom.websocket.carrier/PerMessageDeflate.client|{}client[0]
+        final fun <get-client>(): com.ditchoom.websocket.carrier/Takeover // com.ditchoom.websocket.carrier/PerMessageDeflate.client.<get-client>|<get-client>(){}[0]
+    final val level // com.ditchoom.websocket.carrier/PerMessageDeflate.level|{}level[0]
+        final fun <get-level>(): kotlin/Int // com.ditchoom.websocket.carrier/PerMessageDeflate.level.<get-level>|<get-level>(){}[0]
+    final val server // com.ditchoom.websocket.carrier/PerMessageDeflate.server|{}server[0]
+        final fun <get-server>(): com.ditchoom.websocket.carrier/Takeover // com.ditchoom.websocket.carrier/PerMessageDeflate.server.<get-server>|<get-server>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/PerMessageDeflate.toString|toString(){}[0]
+    final fun withClient(com.ditchoom.websocket.carrier/Takeover): com.ditchoom.websocket.carrier/PerMessageDeflate // com.ditchoom.websocket.carrier/PerMessageDeflate.withClient|withClient(com.ditchoom.websocket.carrier.Takeover){}[0]
+    final fun withLevel(kotlin/Int): com.ditchoom.websocket.carrier/PerMessageDeflate // com.ditchoom.websocket.carrier/PerMessageDeflate.withLevel|withLevel(kotlin.Int){}[0]
+    final fun withServer(com.ditchoom.websocket.carrier/Takeover): com.ditchoom.websocket.carrier/PerMessageDeflate // com.ditchoom.websocket.carrier/PerMessageDeflate.withServer|withServer(com.ditchoom.websocket.carrier.Takeover){}[0]
+
+    final object Companion { // com.ditchoom.websocket.carrier/PerMessageDeflate.Companion|null[0]
+        final val Default // com.ditchoom.websocket.carrier/PerMessageDeflate.Companion.Default|{}Default[0]
+            final fun <get-Default>(): com.ditchoom.websocket.carrier/PerMessageDeflate // com.ditchoom.websocket.carrier/PerMessageDeflate.Companion.Default.<get-Default>|<get-Default>(){}[0]
+    }
+}
+
+final class com.ditchoom.websocket.carrier/Thrown : com.ditchoom.sansio/EndDetail { // com.ditchoom.websocket.carrier/Thrown|null[0]
+    constructor <init>(kotlin/Throwable) // com.ditchoom.websocket.carrier/Thrown.<init>|<init>(kotlin.Throwable){}[0]
+
+    final val cause // com.ditchoom.websocket.carrier/Thrown.cause|{}cause[0]
+        final fun <get-cause>(): kotlin/Throwable // com.ditchoom.websocket.carrier/Thrown.cause.<get-cause>|<get-cause>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/Thrown.toString|toString(){}[0]
+}
+
+final class com.ditchoom.websocket.carrier/UnsendableCloseCode : kotlin/IllegalArgumentException { // com.ditchoom.websocket.carrier/UnsendableCloseCode|null[0]
+    constructor <init>(kotlin/Int) // com.ditchoom.websocket.carrier/UnsendableCloseCode.<init>|<init>(kotlin.Int){}[0]
+
+    final val raw // com.ditchoom.websocket.carrier/UnsendableCloseCode.raw|{}raw[0]
+        final fun <get-raw>(): kotlin/Int // com.ditchoom.websocket.carrier/UnsendableCloseCode.raw.<get-raw>|<get-raw>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/UnsendableCloseCode.toString|toString(){}[0]
+}
+
+final class com.ditchoom.websocket.carrier/WaitOutOfRange : kotlin/IllegalArgumentException { // com.ditchoom.websocket.carrier/WaitOutOfRange|null[0]
+    constructor <init>(kotlin.time/Duration) // com.ditchoom.websocket.carrier/WaitOutOfRange.<init>|<init>(kotlin.time.Duration){}[0]
+
+    final val wait // com.ditchoom.websocket.carrier/WaitOutOfRange.wait|{}wait[0]
+        final fun <get-wait>(): kotlin.time/Duration // com.ditchoom.websocket.carrier/WaitOutOfRange.wait.<get-wait>|<get-wait>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WaitOutOfRange.toString|toString(){}[0]
+}
+
+final class com.ditchoom.websocket.carrier/WsRequest { // com.ditchoom.websocket.carrier/WsRequest|null[0]
+    constructor <init>(kotlin/String, kotlin/String) // com.ditchoom.websocket.carrier/WsRequest.<init>|<init>(kotlin.String;kotlin.String){}[0]
+
+    final val boundary // com.ditchoom.websocket.carrier/WsRequest.boundary|{}boundary[0]
+        final fun <get-boundary>(): com.ditchoom.websocket.carrier/WsBoundary // com.ditchoom.websocket.carrier/WsRequest.boundary.<get-boundary>|<get-boundary>(){}[0]
+    final val closeWithin // com.ditchoom.websocket.carrier/WsRequest.closeWithin|{}closeWithin[0]
+        final fun <get-closeWithin>(): kotlin.time/Duration // com.ditchoom.websocket.carrier/WsRequest.closeWithin.<get-closeWithin>|<get-closeWithin>(){}[0]
+    final val compression // com.ditchoom.websocket.carrier/WsRequest.compression|{}compression[0]
+        final fun <get-compression>(): com.ditchoom.websocket.carrier/WsCompression // com.ditchoom.websocket.carrier/WsRequest.compression.<get-compression>|<get-compression>(){}[0]
+    final val fields // com.ditchoom.websocket.carrier/WsRequest.fields|{}fields[0]
+        final fun <get-fields>(): kotlin.collections/List<kotlin/Pair<com.ditchoom.sansio/FieldName, kotlin/String>> // com.ditchoom.websocket.carrier/WsRequest.fields.<get-fields>|<get-fields>(){}[0]
+    final val handshakeWithin // com.ditchoom.websocket.carrier/WsRequest.handshakeWithin|{}handshakeWithin[0]
+        final fun <get-handshakeWithin>(): kotlin.time/Duration // com.ditchoom.websocket.carrier/WsRequest.handshakeWithin.<get-handshakeWithin>|<get-handshakeWithin>(){}[0]
+    final val host // com.ditchoom.websocket.carrier/WsRequest.host|{}host[0]
+        final fun <get-host>(): kotlin/String // com.ditchoom.websocket.carrier/WsRequest.host.<get-host>|<get-host>(){}[0]
+    final val kind // com.ditchoom.websocket.carrier/WsRequest.kind|{}kind[0]
+        final fun <get-kind>(): com.ditchoom.websocket.carrier/WsKind // com.ditchoom.websocket.carrier/WsRequest.kind.<get-kind>|<get-kind>(){}[0]
+    final val path // com.ditchoom.websocket.carrier/WsRequest.path|{}path[0]
+        final fun <get-path>(): kotlin/String // com.ditchoom.websocket.carrier/WsRequest.path.<get-path>|<get-path>(){}[0]
+    final val probeWithin // com.ditchoom.websocket.carrier/WsRequest.probeWithin|{}probeWithin[0]
+        final fun <get-probeWithin>(): kotlin.time/Duration // com.ditchoom.websocket.carrier/WsRequest.probeWithin.<get-probeWithin>|<get-probeWithin>(){}[0]
+    final val subprotocols // com.ditchoom.websocket.carrier/WsRequest.subprotocols|{}subprotocols[0]
+        final fun <get-subprotocols>(): kotlin.collections/List<com.ditchoom.websocket.carrier/Subprotocol> // com.ditchoom.websocket.carrier/WsRequest.subprotocols.<get-subprotocols>|<get-subprotocols>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsRequest.toString|toString(){}[0]
+    final fun withBoundary(com.ditchoom.websocket.carrier/WsBoundary): com.ditchoom.websocket.carrier/WsRequest // com.ditchoom.websocket.carrier/WsRequest.withBoundary|withBoundary(com.ditchoom.websocket.carrier.WsBoundary){}[0]
+    final fun withCloseWithin(kotlin.time/Duration): com.ditchoom.websocket.carrier/WsRequest // com.ditchoom.websocket.carrier/WsRequest.withCloseWithin|withCloseWithin(kotlin.time.Duration){}[0]
+    final fun withCompression(com.ditchoom.websocket.carrier/WsCompression): com.ditchoom.websocket.carrier/WsRequest // com.ditchoom.websocket.carrier/WsRequest.withCompression|withCompression(com.ditchoom.websocket.carrier.WsCompression){}[0]
+    final fun withField(com.ditchoom.sansio/FieldName, kotlin/String): com.ditchoom.websocket.carrier/WsRequest // com.ditchoom.websocket.carrier/WsRequest.withField|withField(com.ditchoom.sansio.FieldName;kotlin.String){}[0]
+    final fun withHandshakeWithin(kotlin.time/Duration): com.ditchoom.websocket.carrier/WsRequest // com.ditchoom.websocket.carrier/WsRequest.withHandshakeWithin|withHandshakeWithin(kotlin.time.Duration){}[0]
+    final fun withMessages(com.ditchoom.websocket.carrier/WsKind): com.ditchoom.websocket.carrier/WsRequest // com.ditchoom.websocket.carrier/WsRequest.withMessages|withMessages(com.ditchoom.websocket.carrier.WsKind){}[0]
+    final fun withProbeWithin(kotlin.time/Duration): com.ditchoom.websocket.carrier/WsRequest // com.ditchoom.websocket.carrier/WsRequest.withProbeWithin|withProbeWithin(kotlin.time.Duration){}[0]
+    final fun withSubprotocol(com.ditchoom.websocket.carrier/Subprotocol): com.ditchoom.websocket.carrier/WsRequest // com.ditchoom.websocket.carrier/WsRequest.withSubprotocol|withSubprotocol(com.ditchoom.websocket.carrier.Subprotocol){}[0]
+}
+
+final class com.ditchoom.websocket.carrier/WsViolation : com.ditchoom.sansio/EndDetail { // com.ditchoom.websocket.carrier/WsViolation|null[0]
+    final val id // com.ditchoom.websocket.carrier/WsViolation.id|{}id[0]
+        final fun <get-id>(): kotlin/Int // com.ditchoom.websocket.carrier/WsViolation.id.<get-id>|<get-id>(){}[0]
+
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsViolation.toString|toString(){}[0]
+
+    final object Companion { // com.ditchoom.websocket.carrier/WsViolation.Companion|null[0]
+        final val BadClose // com.ditchoom.websocket.carrier/WsViolation.Companion.BadClose|{}BadClose[0]
+            final fun <get-BadClose>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.BadClose.<get-BadClose>|<get-BadClose>(){}[0]
+        final val BadControlFrame // com.ditchoom.websocket.carrier/WsViolation.Companion.BadControlFrame|{}BadControlFrame[0]
+            final fun <get-BadControlFrame>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.BadControlFrame.<get-BadControlFrame>|<get-BadControlFrame>(){}[0]
+        final val BadLength // com.ditchoom.websocket.carrier/WsViolation.Companion.BadLength|{}BadLength[0]
+            final fun <get-BadLength>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.BadLength.<get-BadLength>|<get-BadLength>(){}[0]
+        final val DataAfterClose // com.ditchoom.websocket.carrier/WsViolation.Companion.DataAfterClose|{}DataAfterClose[0]
+            final fun <get-DataAfterClose>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.DataAfterClose.<get-DataAfterClose>|<get-DataAfterClose>(){}[0]
+        final val ExpectedContinuation // com.ditchoom.websocket.carrier/WsViolation.Companion.ExpectedContinuation|{}ExpectedContinuation[0]
+            final fun <get-ExpectedContinuation>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.ExpectedContinuation.<get-ExpectedContinuation>|<get-ExpectedContinuation>(){}[0]
+        final val InflateFailed // com.ditchoom.websocket.carrier/WsViolation.Companion.InflateFailed|{}InflateFailed[0]
+            final fun <get-InflateFailed>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.InflateFailed.<get-InflateFailed>|<get-InflateFailed>(){}[0]
+        final val InvalidUtf8 // com.ditchoom.websocket.carrier/WsViolation.Companion.InvalidUtf8|{}InvalidUtf8[0]
+            final fun <get-InvalidUtf8>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.InvalidUtf8.<get-InvalidUtf8>|<get-InvalidUtf8>(){}[0]
+        final val MaskedFrame // com.ditchoom.websocket.carrier/WsViolation.Companion.MaskedFrame|{}MaskedFrame[0]
+            final fun <get-MaskedFrame>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.MaskedFrame.<get-MaskedFrame>|<get-MaskedFrame>(){}[0]
+        final val ReservedBits // com.ditchoom.websocket.carrier/WsViolation.Companion.ReservedBits|{}ReservedBits[0]
+            final fun <get-ReservedBits>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.ReservedBits.<get-ReservedBits>|<get-ReservedBits>(){}[0]
+        final val ReservedOpcode // com.ditchoom.websocket.carrier/WsViolation.Companion.ReservedOpcode|{}ReservedOpcode[0]
+            final fun <get-ReservedOpcode>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.ReservedOpcode.<get-ReservedOpcode>|<get-ReservedOpcode>(){}[0]
+        final val UnexpectedContinuation // com.ditchoom.websocket.carrier/WsViolation.Companion.UnexpectedContinuation|{}UnexpectedContinuation[0]
+            final fun <get-UnexpectedContinuation>(): com.ditchoom.websocket.carrier/WsViolation // com.ditchoom.websocket.carrier/WsViolation.Companion.UnexpectedContinuation.<get-UnexpectedContinuation>|<get-UnexpectedContinuation>(){}[0]
+    }
+}
+
+final value class com.ditchoom.websocket.carrier/Subprotocol { // com.ditchoom.websocket.carrier/Subprotocol|null[0]
+    constructor <init>(kotlin/String) // com.ditchoom.websocket.carrier/Subprotocol.<init>|<init>(kotlin.String){}[0]
+
+    final val text // com.ditchoom.websocket.carrier/Subprotocol.text|{}text[0]
+        final fun <get-text>(): kotlin/String // com.ditchoom.websocket.carrier/Subprotocol.text.<get-text>|<get-text>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket.carrier/Subprotocol.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.ditchoom.websocket.carrier/Subprotocol.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/Subprotocol.toString|toString(){}[0]
+
+    final object Companion { // com.ditchoom.websocket.carrier/Subprotocol.Companion|null[0]
+        final val GraphqlTransportWs // com.ditchoom.websocket.carrier/Subprotocol.Companion.GraphqlTransportWs|{}GraphqlTransportWs[0]
+            final fun <get-GraphqlTransportWs>(): com.ditchoom.websocket.carrier/Subprotocol // com.ditchoom.websocket.carrier/Subprotocol.Companion.GraphqlTransportWs.<get-GraphqlTransportWs>|<get-GraphqlTransportWs>(){}[0]
+        final val Mqtt // com.ditchoom.websocket.carrier/Subprotocol.Companion.Mqtt|{}Mqtt[0]
+            final fun <get-Mqtt>(): com.ditchoom.websocket.carrier/Subprotocol // com.ditchoom.websocket.carrier/Subprotocol.Companion.Mqtt.<get-Mqtt>|<get-Mqtt>(){}[0]
+    }
+}
+
+final value class com.ditchoom.websocket.carrier/Takeover { // com.ditchoom.websocket.carrier/Takeover|null[0]
+    final val id // com.ditchoom.websocket.carrier/Takeover.id|{}id[0]
+        final fun <get-id>(): kotlin/Int // com.ditchoom.websocket.carrier/Takeover.id.<get-id>|<get-id>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket.carrier/Takeover.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.ditchoom.websocket.carrier/Takeover.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/Takeover.toString|toString(){}[0]
+
+    final object Companion { // com.ditchoom.websocket.carrier/Takeover.Companion|null[0]
+        final val Kept // com.ditchoom.websocket.carrier/Takeover.Companion.Kept|{}Kept[0]
+            final fun <get-Kept>(): com.ditchoom.websocket.carrier/Takeover // com.ditchoom.websocket.carrier/Takeover.Companion.Kept.<get-Kept>|<get-Kept>(){}[0]
+        final val Reset // com.ditchoom.websocket.carrier/Takeover.Companion.Reset|{}Reset[0]
+            final fun <get-Reset>(): com.ditchoom.websocket.carrier/Takeover // com.ditchoom.websocket.carrier/Takeover.Companion.Reset.<get-Reset>|<get-Reset>(){}[0]
+    }
+}
+
+final value class com.ditchoom.websocket.carrier/WsBoundary { // com.ditchoom.websocket.carrier/WsBoundary|null[0]
+    final val id // com.ditchoom.websocket.carrier/WsBoundary.id|{}id[0]
+        final fun <get-id>(): kotlin/Int // com.ditchoom.websocket.carrier/WsBoundary.id.<get-id>|<get-id>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket.carrier/WsBoundary.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.ditchoom.websocket.carrier/WsBoundary.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsBoundary.toString|toString(){}[0]
+
+    final object Companion { // com.ditchoom.websocket.carrier/WsBoundary.Companion|null[0]
+        final val AtMark // com.ditchoom.websocket.carrier/WsBoundary.Companion.AtMark|{}AtMark[0]
+            final fun <get-AtMark>(): com.ditchoom.websocket.carrier/WsBoundary // com.ditchoom.websocket.carrier/WsBoundary.Companion.AtMark.<get-AtMark>|<get-AtMark>(){}[0]
+        final val EachFlush // com.ditchoom.websocket.carrier/WsBoundary.Companion.EachFlush|{}EachFlush[0]
+            final fun <get-EachFlush>(): com.ditchoom.websocket.carrier/WsBoundary // com.ditchoom.websocket.carrier/WsBoundary.Companion.EachFlush.<get-EachFlush>|<get-EachFlush>(){}[0]
+    }
+}
+
+final value class com.ditchoom.websocket.carrier/WsKind { // com.ditchoom.websocket.carrier/WsKind|null[0]
+    final val opcode // com.ditchoom.websocket.carrier/WsKind.opcode|{}opcode[0]
+        final fun <get-opcode>(): kotlin/Int // com.ditchoom.websocket.carrier/WsKind.opcode.<get-opcode>|<get-opcode>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket.carrier/WsKind.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.ditchoom.websocket.carrier/WsKind.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/WsKind.toString|toString(){}[0]
+
+    final object Companion { // com.ditchoom.websocket.carrier/WsKind.Companion|null[0]
+        final val Binary // com.ditchoom.websocket.carrier/WsKind.Companion.Binary|{}Binary[0]
+            final fun <get-Binary>(): com.ditchoom.websocket.carrier/WsKind // com.ditchoom.websocket.carrier/WsKind.Companion.Binary.<get-Binary>|<get-Binary>(){}[0]
+        final val Text // com.ditchoom.websocket.carrier/WsKind.Companion.Text|{}Text[0]
+            final fun <get-Text>(): com.ditchoom.websocket.carrier/WsKind // com.ditchoom.websocket.carrier/WsKind.Companion.Text.<get-Text>|<get-Text>(){}[0]
+    }
+}
+
+final object com.ditchoom.websocket.carrier/WsFailureKinds { // com.ditchoom.websocket.carrier/WsFailureKinds|null[0]
+    final val Crashed // com.ditchoom.websocket.carrier/WsFailureKinds.Crashed|{}Crashed[0]
+        final fun <get-Crashed>(): com.ditchoom.sansio/FailureKind // com.ditchoom.websocket.carrier/WsFailureKinds.Crashed.<get-Crashed>|<get-Crashed>(){}[0]
+}
+
+final object com.ditchoom.websocket.carrier/WsFrames { // com.ditchoom.websocket.carrier/WsFrames|null[0]
+    final val Close // com.ditchoom.websocket.carrier/WsFrames.Close|{}Close[0]
+        final fun <get-Close>(): com.ditchoom.sansio/FrameKind // com.ditchoom.websocket.carrier/WsFrames.Close.<get-Close>|<get-Close>(){}[0]
+    final val Data // com.ditchoom.websocket.carrier/WsFrames.Data|{}Data[0]
+        final fun <get-Data>(): com.ditchoom.sansio/FrameKind // com.ditchoom.websocket.carrier/WsFrames.Data.<get-Data>|<get-Data>(){}[0]
+    final val Handshake // com.ditchoom.websocket.carrier/WsFrames.Handshake|{}Handshake[0]
+        final fun <get-Handshake>(): com.ditchoom.sansio/FrameKind // com.ditchoom.websocket.carrier/WsFrames.Handshake.<get-Handshake>|<get-Handshake>(){}[0]
+    final val Header // com.ditchoom.websocket.carrier/WsFrames.Header|{}Header[0]
+        final fun <get-Header>(): com.ditchoom.sansio/FrameKind // com.ditchoom.websocket.carrier/WsFrames.Header.<get-Header>|<get-Header>(){}[0]
+    final val Pong // com.ditchoom.websocket.carrier/WsFrames.Pong|{}Pong[0]
+        final fun <get-Pong>(): com.ditchoom.sansio/FrameKind // com.ditchoom.websocket.carrier/WsFrames.Pong.<get-Pong>|<get-Pong>(){}[0]
+}
