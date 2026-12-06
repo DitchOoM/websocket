@@ -55,5 +55,4 @@ internal const val TAIL_LENGTH = 4
 internal fun isTail(
     bytes: ReadBuffer,
     at: Int,
-): Boolean =
-    bytes[at].toInt() == 0 && bytes[at + 1].toInt() == 0 && bytes[at + 2].toInt() == -1 && bytes[at + 3].toInt() == -1
+): Boolean = bytes[at].toInt() == 0 && bytes[at + 1].toInt() == 0 && bytes[at + 2].toInt() == -1 && bytes[at + 3].toInt() == -1

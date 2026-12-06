@@ -318,13 +318,14 @@ internal class LinkRig(
             BufferFactory.managed(),
             kotlin.random.Random(3),
         )
-    private val h = com.ditchoom.sansio.testkit.MachineHarness(carrier)
+    private val h =
+        com.ditchoom.sansio.testkit
+            .MachineHarness(carrier)
 
     fun open() {
         h.room(60_000)
         val req = h.written()
-        val key = req.lineSequence().first { it.startsWith("Sec-WebSocket-Key:", true) }.substringAfter(':').trim()
-        h.feed("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acceptFor(key)}\r\n\r\n")
+        h.feed(switching(req))
         h.room(60_000)
     }
 

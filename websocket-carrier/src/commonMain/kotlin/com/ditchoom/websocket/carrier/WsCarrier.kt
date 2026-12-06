@@ -1,9 +1,9 @@
 package com.ditchoom.websocket.carrier
 
 import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
-import com.ditchoom.buffer.ReadWriteBuffer
 import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.managed
 import com.ditchoom.http.h1.H1Client
@@ -320,7 +320,16 @@ internal class WsCarrier<C>(
                 val b0 = b[p].toInt() and 0xFF
                 val b1 = b[p + 1].toInt() and 0xFF
                 val len7 = b1 and 0x7F
-                val headerSize = 2 + (if (len7 == 126) 2 else if (len7 == 127) 8 else 0) + (if (b1 and 0x80 != 0) 4 else 0)
+                val headerSize =
+                    2 + (
+                        if (len7 == 126) {
+                            2
+                        } else if (len7 == 127) {
+                            8
+                        } else {
+                            0
+                        }
+                    ) + (if (b1 and 0x80 != 0) 4 else 0)
                 if (r < headerSize) return Want.atLeast(headerSize)
                 val length =
                     when (len7) {
@@ -383,7 +392,14 @@ internal class WsCarrier<C>(
                 }
             }
             // RX_PAYLOAD
-            val w = if (msgCompressed) inflatePayload(b) else if (pendingUnread() == 0) offerInPlace(input, b) else copyPayload(b)
+            val w =
+                if (msgCompressed) {
+                    inflatePayload(b)
+                } else if (pendingUnread() == 0) {
+                    offerInPlace(input, b)
+                } else {
+                    copyPayload(b)
+                }
             if (w == CONTINUE) continue
             return if (w == WAIT) Want.More else aboveAnswer()
         }
@@ -507,7 +523,11 @@ internal class WsCarrier<C>(
         val pend = pending!!
         msgBytes += pend.writeAt - before
         if (msgBytes > maxMessageBytes) return overrunStep() == CONTINUE
-        if (msgKind == WsKind.Text && !utf8.check(pend.buffer, before, pend.writeAt)) return failStep(1007, WsViolation.InvalidUtf8) == CONTINUE
+        if (msgKind == WsKind.Text &&
+            !utf8.check(pend.buffer, before, pend.writeAt)
+        ) {
+            return failStep(1007, WsViolation.InvalidUtf8) == CONTINUE
+        }
         return true
     }
 
@@ -1071,7 +1091,16 @@ internal fun earliest(
 }
 
 /** Bytes of a client frame header for [length]: 2, +2 or +8 for the length, +4 for the mask. */
-internal fun headerSize(length: Long): Int = 6 + (if (length > 65535) 8 else if (length > 125) 2 else 0)
+internal fun headerSize(length: Long): Int =
+    6 + (
+        if (length > 65535) {
+            8
+        } else if (length > 125) {
+            2
+        } else {
+            0
+        }
+    )
 
 internal fun writeHeader(
     out: WriteBuffer,
@@ -1098,23 +1127,43 @@ internal fun writeHeader(
     out.writeByte(mask.toByte())
 }
 
-/** Copies [source]'s remaining bytes into [out], XORed with [mask] from byte [offset] of it (RFC 6455 §5.3). */
+/**
+ * Copies [source]'s remaining bytes into [out], XORed with [mask] from byte [offset] of it (RFC 6455 §5.3), 8 bytes at a
+ * time. Done here rather than with buffer's `xorMaskCopy`, whose JVM version duplicates both ByteBuffers per call: free
+ * under C2's escape analysis, 112 B a frame under C1.
+ */
 internal fun maskInto(
     out: WriteBuffer,
     source: ReadBuffer,
     mask: Int,
     offset: Int,
 ) {
-    if (out is ReadWriteBuffer) {
-        out.xorMaskCopy(source, mask, offset)
-        return
+    val n = source.remaining()
+    val at = source.position()
+    var i = 0
+    if (out.byteOrder == source.byteOrder) {
+        val shift = (offset and 3) * 8
+        val m = if (shift == 0) mask else (mask shl shift) or (mask ushr (32 - shift))
+        val big = (m.toLong() shl 32) or (m.toLong() and 0xFFFF_FFFFL)
+        // The mask's bytes in the order a little-endian long holds them.
+        val long = if (source.byteOrder == ByteOrder.BIG_ENDIAN) big else reverseBytes(big)
+        while (i + 8 <= n) {
+            out.writeLong(source.getLong(at + i) xor long)
+            i += 8
+        }
     }
-    var i = offset
-    while (source.hasRemaining()) {
-        val m = (mask ushr (24 - 8 * (i and 3))).toByte()
-        out.writeByte((source.readByte().toInt() xor m.toInt()).toByte())
+    while (i < n) {
+        val m = (mask ushr (24 - 8 * ((offset + i) and 3))).toByte()
+        out.writeByte((source[at + i].toInt() xor m.toInt()).toByte())
         i++
     }
+    source.position(at + n)
+}
+
+private fun reverseBytes(v: Long): Long {
+    var r = 0L
+    for (k in 0 until 8) r = (r shl 8) or ((v ushr (8 * k)) and 0xFF)
+    return r
 }
 
 /** The longest prefix of [text] whose UTF-8 fits [maxBytes], cut at a character boundary. */

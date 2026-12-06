@@ -156,7 +156,18 @@ public class WsRequest private constructor(
     public val fields: List<Pair<FieldName, String>>,
 ) {
     public constructor(host: String, path: String) :
-        this(host, path, emptyList(), WsCompression.Off, WsKind.Binary, WsBoundary.EachFlush, 10.seconds, 5.seconds, 10.seconds, emptyList())
+        this(
+            host,
+            path,
+            emptyList(),
+            WsCompression.Off,
+            WsKind.Binary,
+            WsBoundary.EachFlush,
+            10.seconds,
+            5.seconds,
+            10.seconds,
+            emptyList(),
+        )
 
     /** Offers [protocol] after any offered before. */
     public fun withSubprotocol(protocol: Subprotocol): WsRequest =
@@ -188,7 +199,18 @@ public class WsRequest private constructor(
         name: FieldName,
         value: String,
     ): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields + (name to value))
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields + (name to value),
+        )
 
     override fun toString(): String = "WsRequest($host$path, $subprotocols, $compression, $kind, $boundary)"
 

@@ -165,7 +165,14 @@ internal class Rig(
             BufferFactory.managed(),
             Random(7),
         )
-    val h = MachineHarness(carrier, com.ditchoom.sansio.testkit.VirtualClock(), holdBound, 1024 * 1024)
+    val h =
+        MachineHarness(
+            carrier,
+            com.ditchoom.sansio.testkit
+                .VirtualClock(),
+            holdBound,
+            1024 * 1024,
+        )
 
     /** The request the client wrote; it opens with room. */
     fun requestText(): String {
@@ -173,18 +180,13 @@ internal class Rig(
         return h.written()
     }
 
-    fun keyOf(request: String): String =
-        request
-            .lineSequence()
-            .first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }
-            .substringAfter(':')
-            .trim()
-
     fun response(
         request: String,
         extra: String = "",
         accept: String = acceptFor(keyOf(request)),
-    ): String = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\n$extra\r\n"
+    ): String =
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+            "Sec-WebSocket-Accept: $accept\r\n$extra\r\n"
 
     /** Request written, 101 answered, room granted: the connection is open. */
     fun open(extra: String = ""): Rig {
@@ -199,3 +201,19 @@ internal class Rig(
     /** Frames the client wrote since the last take. */
     fun frames(): List<ClientFrame> = parseClientFrames(h.writtenBytes().toBytes())
 }
+
+/** The `Sec-WebSocket-Key` of a written upgrade request. */
+internal fun keyOf(request: String): String =
+    request
+        .lineSequence()
+        .first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }
+        .substringAfter(':')
+        .trim()
+
+/** A valid 101 for [request], with [extra] header lines (each ending in CRLF). */
+internal fun switching(
+    request: String,
+    extra: String = "",
+): String =
+    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+        "Sec-WebSocket-Accept: ${acceptFor(keyOf(request))}\r\n$extra\r\n"

@@ -91,15 +91,18 @@ class WsLeakTest {
             val keeper = Keeper()
             val request = WsRequest("example.com", "/").withCompression(PerMessageDeflate.Default)
             val carrier =
-                WsCarrier(keeper, request, WsCodes.Standard, Limits.Default.maxMessageBytes, 1L shl 24, factory, Random(round))
+                WsCarrier(
+                    keeper,
+                    request,
+                    WsCodes.Standard,
+                    Limits.Default.maxMessageBytes,
+                    1L shl 24,
+                    factory,
+                    Random(round),
+                )
             val h = MachineHarness(carrier, VirtualClock(), 1 shl 20, 1 shl 20)
             h.room(1 shl 20)
-            val req = h.written()
-            val key = req.lineSequence().first { it.startsWith("Sec-WebSocket-Key:", true) }.substringAfter(':').trim()
-            h.feed(
-                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-                    "Sec-WebSocket-Accept: ${acceptFor(key)}\r\nSec-WebSocket-Extensions: permessage-deflate\r\n\r\n",
-            )
+            h.feed(switching(h.written(), "Sec-WebSocket-Extensions: permessage-deflate\r\n"))
             h.room(1 shl 20)
             // Fragmented plain and compressed messages: both go through the carrier's own bytes and its kept pool.
             h.feed(serverFrame(2, ByteArray(3000) { 1 }, fin = false).buffer())
@@ -116,7 +119,11 @@ class WsLeakTest {
             // Released after the end: freed then, not parked on a pool nobody pops.
             keeper.kept.forEach { it.release() }
             assertTrue(factory.allocated > 0)
-            assertEquals(0, factory.outstanding.size, "round $round: ${factory.outstanding.size} of ${factory.allocated} buffers never freed")
+            assertEquals(
+                0,
+                factory.outstanding.size,
+                "round $round: ${factory.outstanding.size} of ${factory.allocated} buffers never freed",
+            )
         }
     }
 }

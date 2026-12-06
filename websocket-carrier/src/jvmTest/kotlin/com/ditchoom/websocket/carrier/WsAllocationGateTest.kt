@@ -81,11 +81,7 @@ class WsAllocationGateTest {
             WsCarrier(quiet, request, WsCodes.Standard, Limits.Default.maxMessageBytes, 1L shl 24, BufferFactory.managed(), Random(1))
         val h = MachineHarness(carrier, VirtualClock(), 1 shl 20, 1 shl 20)
         h.room(1 shl 20)
-        val key = h.written().lineSequence().first { it.startsWith("Sec-WebSocket-Key:", true) }.substringAfter(':').trim()
-        h.feed(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-                "Sec-WebSocket-Accept: ${acceptFor(key)}\r\n$extensions\r\n",
-        )
+        h.feed(switching(h.written(), extensions))
         quiet.replies = true
         return h to quiet
     }
@@ -97,7 +93,8 @@ class WsAllocationGateTest {
         h: MachineHarness,
         frame: PlatformBuffer,
     ): Double {
-        val self = Thread.currentThread().id
+        val self = Thread.currentThread().threadId()
+
         fun once() {
             frame.position(0)
             h.feed(frame)

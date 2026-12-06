@@ -209,5 +209,7 @@ val jvmTestC1 by tasks.registering(Test::class) {
     classpath = jvmTest.classpath
     javaLauncher.set(jvmTest.javaLauncher)
     jvmArgs("-XX:TieredStopAtLevel=1")
+    // -PallocJfr=<file>: record allocation sites, to find what a red gate allocates.
+    providers.gradleProperty("allocJfr").orNull?.let { jvmArgs("-XX:StartFlightRecording=settings=profile,filename=$it") }
     filter { includeTestsMatching("*AllocationGate*") }
 }
