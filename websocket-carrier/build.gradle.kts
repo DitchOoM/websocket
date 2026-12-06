@@ -106,6 +106,10 @@ kotlin {
         jsMain.get().dependsOn(nonJvmMain)
         // Native inflates through buffer-compression too; JS has its own inflater (jsMain).
         nativeMain.get().dependsOn(nonJvmMain)
+        // The Autobahn client and other integration runs dial real sockets.
+        jvmTest.dependencies {
+            implementation(libs.socket.sansio)
+        }
         val androidUnitTest by getting {
             dependencies {
                 implementation(kotlin("test"))

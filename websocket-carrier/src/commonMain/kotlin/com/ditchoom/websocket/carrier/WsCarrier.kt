@@ -273,7 +273,8 @@ internal class WsCarrier<C>(
                         val level = (request.compression as PerMessageDeflate).level
                         deflater = newDeflater(level, o.windowBits)
                         outboundReset = o.takeover == Takeover.Reset
-                        z = Growable(factory, INITIAL_BYTES, maxQueuedSendBytes)
+                        // Incompressible bytes grow under deflate: zlib's worst case is +0.1% plus a few bytes per block.
+                        z = Growable(factory, INITIAL_BYTES, maxQueuedSendBytes + maxQueuedSendBytes / 512 + 1024)
                     }
                 }
             }
