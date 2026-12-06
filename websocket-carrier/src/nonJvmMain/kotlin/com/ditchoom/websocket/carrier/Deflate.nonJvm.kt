@@ -10,7 +10,7 @@ import com.ditchoom.buffer.compression.WindowBits
 import com.ditchoom.buffer.compression.create
 import com.ditchoom.buffer.managed
 
-internal actual val deflatesWithNarrowWindow: Boolean = true
+internal actual val narrowestWindow: Int = 9
 
 internal actual fun newDeflater(
     level: Int,

@@ -11,7 +11,7 @@ import java.util.zip.DataFormatException
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
-internal actual val deflatesWithNarrowWindow: Boolean = false
+internal actual val narrowestWindow: Int = 15
 
 internal actual fun newDeflater(
     level: Int,

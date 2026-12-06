@@ -42,8 +42,8 @@ internal fun acceptFor(key: String): String {
     return Base64.encode(bytes)
 }
 
-/** Whether this platform's deflater honours a window smaller than 15 bits (zlib does; the JDK's Deflater does not). */
-internal expect val deflatesWithNarrowWindow: Boolean
+/** The smallest LZ77 window this platform deflates with: 15 where zlib takes no window size (JVM), else 9. */
+internal expect val narrowestWindow: Int
 
 /** The upgrade request for [request], with [key] (RFC 6455 §4.1). */
 internal fun upgradeHead(
@@ -71,7 +71,8 @@ private fun deflateOffer(c: PerMessageDeflate): String {
     val offer = StringBuilder("permessage-deflate")
     if (c.client == Takeover.Reset) offer.append("; client_no_context_takeover")
     if (c.server == Takeover.Reset) offer.append("; server_no_context_takeover")
-    if (deflatesWithNarrowWindow) offer.append("; client_max_window_bits")
+    // Always offered: a window narrower than this platform can deflate with means sending uncompressed.
+    offer.append("; client_max_window_bits")
     return offer.toString()
 }
 
@@ -195,7 +196,7 @@ private fun negotiateDeflate(
             }
             "client_max_window_bits" -> {
                 val bits = value.toIntOrNull()
-                if (!deflatesWithNarrowWindow || bits == null || bits !in 8..15) {
+                if (bits == null || bits !in 8..15) {
                     return DeflateAnswer.Refused(HandshakeFault.DeflateParameters)
                 }
                 clientBits = bits
@@ -204,8 +205,9 @@ private fun negotiateDeflate(
         }
     }
     val ownTakeover = if (clientNoTakeover || offer.client == Takeover.Reset) Takeover.Reset else Takeover.Kept
-    // zlib cannot deflate raw with an 8-bit window (it silently widens it to 9), so 8 means: send uncompressed.
-    val outbound = if (clientBits < 9) Outbound.Plain else Outbound.Deflated(clientBits, ownTakeover)
+    // A window narrower than the platform's (zlib widens raw 8 to 9; the JDK has 15 only) means: send uncompressed,
+    // which RFC 7692 allows for any message. Inflating the server's messages is unaffected.
+    val outbound = if (clientBits < narrowestWindow) Outbound.Plain else Outbound.Deflated(clientBits, ownTakeover)
     val inbound = if (serverNoTakeover) Takeover.Reset else Takeover.Kept
     return DeflateAnswer.Settled(Deflating.On(inbound, outbound))
 }

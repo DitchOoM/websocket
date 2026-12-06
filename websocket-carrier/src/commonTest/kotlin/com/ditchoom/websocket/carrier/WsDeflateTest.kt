@@ -40,7 +40,7 @@ class WsDeflateTest {
     fun offerIsInTheRequest() {
         val req = Rig(deflating).requestText().lowercase()
         assertTrue("sec-websocket-extensions: permessage-deflate" in req, req)
-        assertEquals(deflatesWithNarrowWindow, "client_max_window_bits" in req, req)
+        assertTrue("client_max_window_bits" in req, req)
     }
 
     @Test
@@ -125,29 +125,32 @@ class WsDeflateTest {
         assertContentEquals(closePayload(1002), rig.frames().single().payload)
     }
 
-    /**
-     * B5: the old client accepted `client_max_window_bits=8` on Linux and JS and deflated with a 15-bit window anyway.
-     * Where zlib takes the window (non-JVM) the offer is made and 8 means sending uncompressed (zlib cannot do 8 for
-     * raw deflate); where it cannot (JVM) nothing is offered, so a server that names it broke the negotiation.
-     */
-    @Test
-    fun b5WindowBits8IsHonouredOrRefused() {
+    /** Sends one message after the server answered `client_max_window_bits=[bits]`; the frame the client wrote. */
+    private fun sendUnder(bits: Int): ClientFrame {
         val rig = Rig(deflating)
         val req = rig.requestText()
-        rig.h.feed(rig.response(req, "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits=8\r\n"))
+        rig.h.feed(rig.response(req, "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits=$bits\r\n"))
         rig.h.room(1 shl 20)
-        if (deflatesWithNarrowWindow) {
-            assertTrue(rig.above.ends.isEmpty(), "${rig.above.ends}")
-            rig.above.sends += "abcabcabc".encodeToByteArray() to Mark.EndOfMessage
-            rig.h.flush()
-            val frame = rig.frames().single()
-            assertFalse(frame.rsv1, "sent compressed with a window the server did not allow")
-            assertEquals("abcabcabc", frame.payload.decodeToString())
-        } else {
-            val end = rig.above.ends.single()
-            assertTrue(end is End.Failed.Link.Refused, "$end")
-            assertEquals(HandshakeFault.DeflateParameters, (end.detail as WsRefusal.Invalid).fault)
-        }
+        assertTrue(rig.above.ends.isEmpty(), "${rig.above.ends}")
+        rig.above.sends += "abcabcabcabcabcabc".encodeToByteArray() to Mark.EndOfMessage
+        rig.h.flush()
+        return rig.frames().single()
+    }
+
+    /**
+     * B5: the old client accepted `client_max_window_bits=8` (and any narrower window on the JVM) and deflated with a
+     * 15-bit window anyway, which a server holding only that window cannot inflate. A window narrower than the
+     * platform deflates with (zlib: 9, the JDK: 15) means the client sends uncompressed, as RFC 7692 allows.
+     */
+    @Test
+    fun b5WindowNarrowerThanThePlatformsMeansPlain() {
+        val eight = sendUnder(8)
+        assertFalse(eight.rsv1, "sent compressed with a window the server did not allow")
+        assertEquals("abcabcabcabcabcabc", eight.payload.decodeToString())
+        assertEquals(narrowestWindow <= 9, sendUnder(9).rsv1)
+        val full = sendUnder(15)
+        assertTrue(full.rsv1)
+        assertContentEquals("abcabcabcabcabcabc".encodeToByteArray(), inflateAll(newInflater(), full.payload))
     }
 
     @Test
