@@ -132,8 +132,27 @@ class WsDeflateMicro {
     private fun textLike(size: Int): PlatformBuffer {
         val words =
             listOf(
-                "\"id\":", "\"name\":", "\"value\":", "\"temperature\"", "sensor", "status", "ok", "true",
-                "false", "null", "{", "}", "[", "]", ",", "device-", "reading", "\"ts\":", "1733390000", "kitchen", "garage",
+                "\"id\":",
+                "\"name\":",
+                "\"value\":",
+                "\"temperature\"",
+                "sensor",
+                "status",
+                "ok",
+                "true",
+                "false",
+                "null",
+                "{",
+                "}",
+                "[",
+                "]",
+                ",",
+                "device-",
+                "reading",
+                "\"ts\":",
+                "1733390000",
+                "kitchen",
+                "garage",
             )
         val r = Random(size)
         val sb = StringBuilder(size + 32)

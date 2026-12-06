@@ -71,9 +71,9 @@ internal class WsCarrier<C>(
 
     // ── negotiated ──────────────────────────────────────────────────────────────────────────────────────────────
     private var inflater: WsInflater? = null
-    private var inboundReset = false
+    private var inboundTakeover = Takeover.Kept
     private var deflater: WsDeflater? = null
-    private var outboundReset = false
+    private var outboundTakeover = Takeover.Kept
 
     // ── inbound ─────────────────────────────────────────────────────────────────────────────────────────────────
     private var rx = RX_HEADER
@@ -91,10 +91,8 @@ internal class WsCarrier<C>(
     private val utf8 = Utf8Check()
     private val reasonUtf8 = Utf8Check()
     private var pending: Growable? = null
-    private var aboveHold = false
-    private var aboveStopped = false
-    private var discarding = false
-    private var closeReceived = false
+    private var aboveWants = A_MORE
+    private var inbound = IN_OPEN
     private var peerCode = 1005
     private var peerReason: PeerReason = PeerReason.None
     private val keptPool = KeptPool(factory)
@@ -114,14 +112,10 @@ internal class WsCarrier<C>(
     private var txHeaderDone = false
     private var txMask = 0
     private var txSent = 0
-    private var aboveFinished = false
-    private var closeOwed = false
-    private var closeSent = false
+    private var output = OUT_OPEN
     private var closeCode = 1000
     private val closeBody: PlatformBuffer = BufferFactory.managed().allocate(MAX_CONTROL)
     private var closeBodyLength = 0
-    private var weClosedFirst = false
-    private var finishedOut = false
     private var closeAt = NEVER
     private val pongs: PlatformBuffer = BufferFactory.managed().allocate(MAX_CONTROL * PONG_SLOTS)
     private val pongLengths = IntArray(PONG_SLOTS)
@@ -130,8 +124,6 @@ internal class WsCarrier<C>(
     private var pingOwed = false
     private var pingAt = NEVER
     private var abortOwed = false
-    private var failing = false
-    private var peerGone = false
 
     // ── WsMessages ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -154,7 +146,7 @@ internal class WsCarrier<C>(
     }
 
     override fun probe(now: Nanos) {
-        if (phase != P_OPEN || closeOwed || closeSent) return
+        if (phase != P_OPEN || output != OUT_OPEN) return
         pingOwed = true
         pingAt = now.raw + request.probeWithin.inWholeNanoseconds
     }
@@ -198,7 +190,7 @@ internal class WsCarrier<C>(
         finish(end)
     }
 
-    override fun toString(): String = "WsCarrier(phase=$phase, rx=$rx, closeSent=$closeSent, closeReceived=$closeReceived)"
+    override fun toString(): String = "WsCarrier(phase=$phase, rx=$rx, inbound=$inbound, output=$output)"
 
     // ── the upgrade ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -266,13 +258,13 @@ internal class WsCarrier<C>(
             Deflating.Off -> Unit
             is Deflating.On -> {
                 inflater = newInflater()
-                inboundReset = d.inbound == Takeover.Reset
+                inboundTakeover = d.inbound
                 when (val o = d.outbound) {
                     Outbound.Plain -> Unit
                     is Outbound.Deflated -> {
                         val level = (request.compression as PerMessageDeflate).level
                         deflater = newDeflater(level, o.windowBits)
-                        outboundReset = o.takeover == Takeover.Reset
+                        outboundTakeover = o.takeover
                         // Incompressible bytes grow under deflate: zlib's worst case is +0.1% plus a few bytes per block.
                         z = Growable(factory, INITIAL_BYTES, maxQueuedSendBytes + maxQueuedSendBytes / 512 + 1024)
                     }
@@ -293,13 +285,13 @@ internal class WsCarrier<C>(
         val b = input.bytes
         // Frames can come in the same read as the 101: the connection opens on them, before any flush.
         if (phase == P_HANDSHAKE) open()
-        if (phase != P_OPEN || discarding) {
+        if (phase != P_OPEN || inbound != IN_OPEN) {
             b.position(b.limit())
             return Want.More
         }
-        if (aboveHold) return Want.Hold
+        if (aboveWants == A_HOLD) return Want.Hold
         val want = readFrames(input, b)
-        if (mark == Mark.Finished && !discarding) peerFinishedOutsideClose()
+        if (mark == Mark.Finished && inbound == IN_OPEN) peerFinishedOutsideClose()
         return want
     }
 
@@ -308,11 +300,11 @@ internal class WsCarrier<C>(
         b: ReadBuffer,
     ): Want {
         while (true) {
-            if (discarding) {
+            if (inbound != IN_OPEN) {
                 b.position(b.limit())
                 return Want.More
             }
-            if (aboveHold) return Want.Hold
+            if (aboveWants == A_HOLD) return Want.Hold
             if (rx == RX_HEADER) {
                 val r = b.remaining()
                 if (r == 0) return Want.More
@@ -406,7 +398,7 @@ internal class WsCarrier<C>(
         }
     }
 
-    private fun aboveAnswer(): Want = if (aboveHold) Want.Hold else Want.More
+    private fun aboveAnswer(): Want = if (aboveWants == A_HOLD) Want.Hold else Want.More
 
     private fun pendingUnread(): Int = pending?.unread ?: 0
 
@@ -420,7 +412,7 @@ internal class WsCarrier<C>(
         val n = minOf(frameLeft, b.remaining().toLong()).toInt()
         val eom = n.toLong() == frameLeft && frameFin
         if (n == 0 && !eom) return WAIT
-        if (aboveStopped) {
+        if (aboveWants == A_STOPPED) {
             b.position(p + n)
             frameLeft -= n
             frameDone += n
@@ -444,12 +436,12 @@ internal class WsCarrier<C>(
         frameLeft -= consumed
         if (frameLeft == 0L) {
             endFrame()
-            return if (aboveHold) STOP else CONTINUE
+            return if (aboveWants == A_HOLD) STOP else CONTINUE
         }
         val unread = n - consumed
         if (n.toLong() < before) {
             // The frame's payload has not all arrived: leave the rest with the link, to be offered again with more.
-            return if (aboveHold) STOP else WAIT
+            return if (aboveWants == A_HOLD) STOP else WAIT
         }
         // The whole rest of the frame is here and the machine left [unread] of it: it continues past this frame, so
         // those bytes move into the carrier's own (one copy, of what was left only).
@@ -463,7 +455,7 @@ internal class WsCarrier<C>(
         frameDone += unread
         frameLeft -= unread
         endFrame()
-        return if (aboveHold) STOP else CONTINUE
+        return if (aboveWants == A_HOLD) STOP else CONTINUE
     }
 
     /** Uncompressed payload appended to what the machine above left unread, then offered from the carrier's bytes. */
@@ -516,7 +508,7 @@ internal class WsCarrier<C>(
         TAIL.position(0)
         val code = inflater!!.inflate(TAIL, pend)
         if (code != WsInflater.INFLATED) return inflateFailed(code) == CONTINUE
-        if (inboundReset) inflater!!.reset()
+        if (inboundTakeover == Takeover.Reset) inflater!!.reset()
         return checkInflated(before)
     }
 
@@ -537,7 +529,7 @@ internal class WsCarrier<C>(
     /** Offers the carrier's unread bytes to the machine above, ending at the message's end when [eom]. */
     private fun offerPending(eom: Boolean): Int {
         val pend = pending ?: return CONTINUE
-        if (aboveStopped) {
+        if (aboveWants == A_STOPPED) {
             pend.clear()
             return CONTINUE
         }
@@ -547,11 +539,11 @@ internal class WsCarrier<C>(
         val want = above.onBytes(fromPending, if (eom) Mark.EndOfMessage else Mark.None, now)
         pend.read()
         noteWant(want)
-        return if (aboveHold) STOP else CONTINUE
+        return if (aboveWants == A_HOLD) STOP else CONTINUE
     }
 
     private fun noteWant(want: Want) {
-        want.fold({}, {}, { aboveHold = true }, { aboveStopped = true })
+        want.fold({}, {}, { if (aboveWants == A_MORE) aboveWants = A_HOLD }, { aboveWants = A_STOPPED })
     }
 
     private fun endFrame() {
@@ -576,7 +568,7 @@ internal class WsCarrier<C>(
     ): Int {
         when (opcode) {
             OP_PING -> {
-                if (closeOwed || closeSent) return CONTINUE
+                if (output != OUT_OPEN) return CONTINUE
                 if (pongCount == PONG_SLOTS) {
                     pongHead = (pongHead + 1) % PONG_SLOTS
                     pongCount--
@@ -608,10 +600,9 @@ internal class WsCarrier<C>(
                     peerCode = 1005
                 }
                 peerReason = reason
-                closeReceived = true
-                discarding = true
-                if (!closeOwed && !closeSent) {
-                    closeOwed = true
+                inbound = IN_CLOSED
+                if (output == OUT_OPEN) {
+                    output = OWED or BY_PEER
                     if (peerCode == 1005) {
                         closeBodyLength = 0
                     } else {
@@ -620,9 +611,9 @@ internal class WsCarrier<C>(
                         closeBodyLength = 2
                     }
                 }
-                if (!aboveStopped) {
+                if (aboveWants != A_STOPPED) {
                     above.onBytes(NoBytes, Mark.Finished, now).fold({}, {}, {}, {})
-                    aboveStopped = true
+                    aboveWants = A_STOPPED
                 }
                 return STOP
             }
@@ -660,10 +651,9 @@ internal class WsCarrier<C>(
     }
 
     private fun closeOnError(code: Int) {
-        discarding = true
-        failing = true
-        if (!closeOwed && !closeSent) {
-            closeOwed = true
+        inbound = IN_FAILED
+        if (output == OUT_OPEN) {
+            output = OWED or BY_FAILURE
             closeBody.resetForWrite()
             closeBody.writeShort(code.toShort())
             closeBodyLength = 2
@@ -672,9 +662,8 @@ internal class WsCarrier<C>(
 
     /** The link finished without a close frame. */
     private fun peerFinishedOutsideClose() {
-        if (closeReceived) return
-        discarding = true
-        peerGone = true
+        if (inbound != IN_OPEN) return
+        inbound = IN_GONE
         if (verdict == null && rx == RX_PAYLOAD) {
             verdict = End.Failed.Protocol.Truncated(WsFrames.Data, frameLength, frameLength - frameLeft)
         }
@@ -685,13 +674,13 @@ internal class WsCarrier<C>(
     private fun framedFlush(out: Outlet): Next {
         if (phase == P_HANDSHAKE && !open()) return Next.abort(ABORT)
         if (abortOwed) return Next.abort(ABORT)
-        if (finishedOut) return deadlines(Next.Idle)
+        if (stage(output) == FINISHED) return deadlines(Next.Idle)
         val room = out.buffer()
         if (!drain(room)) return deadlines(Next.Idle)
         if (!writeControls(room)) return deadlines(Next.Idle)
         var next = Next.Idle
-        if (!aboveFinished && !closeOwed && !closeSent && verdict == null) {
-            aboveHold = false
+        if (output == OUT_OPEN && verdict == null) {
+            if (aboveWants == A_HOLD) aboveWants = A_MORE
             next = above.onFlush(aboveOutlet, now)
             sealOpen(endOfFlush = true)
             var aborted = false
@@ -704,8 +693,8 @@ internal class WsCarrier<C>(
             if (!writeControls(room)) return deadlines(next)
         }
         // Done when both closes crossed, when we fail the connection (RFC 6455 §7.1.7), or when the peer left without one.
-        if (closeSent && (closeReceived || failing) || peerGone) {
-            finishedOut = true
+        if (stage(output) == SENT && (inbound == IN_CLOSED || by(output) == BY_FAILURE) || inbound == IN_GONE) {
+            output = FINISHED or by(output)
             out.cut(Mark.Finished)
         }
         return deadlines(next)
@@ -718,7 +707,7 @@ internal class WsCarrier<C>(
             return abort()
         }
         if (now.raw >= closeAt) {
-            if (verdict == null && !closeReceived) verdict = End.Failed.Bound.Deadline(WsFrames.Close)
+            if (verdict == null && inbound != IN_CLOSED) verdict = End.Failed.Bound.Deadline(WsFrames.Close)
             return abort()
         }
         return earliest(earliest(next, pingAt), closeAt)
@@ -746,10 +735,8 @@ internal class WsCarrier<C>(
                 sync()
                 if (mark == Mark.Finished) {
                     sealOpen(endOfFlush = true)
-                    aboveFinished = true
-                    if (!closeOwed && !closeSent) {
-                        closeOwed = true
-                        weClosedFirst = true
+                    if (output == OUT_OPEN) {
+                        output = OWED or BY_US
                         if (closeBodyLength == 0) {
                             closeBody.resetForWrite()
                             closeBody.writeShort(closeCode.toShort())
@@ -820,7 +807,7 @@ internal class WsCarrier<C>(
             }
             if (fin) {
                 stripTail(zz, zBefore)
-                if (outboundReset) d.reset()
+                if (outboundTakeover == Takeover.Reset) d.reset()
             }
             u.readAt = end
             head = (if (fin) 0x80 else 0) or (if (!msgOutOpen) 0x40 else 0) or opcode
@@ -908,19 +895,19 @@ internal class WsCarrier<C>(
 
     /** Close, pongs and a probe's ping, each whole or not at all; false when room ran out first. */
     private fun writeControls(room: WriteBuffer): Boolean {
-        if (closeOwed && !closeSent) {
+        if (stage(output) == OWED) {
             if (room.remaining() < 6 + closeBodyLength) return false
             closeBody.position(0)
             closeBody.setLimit(closeBodyLength)
             writeControl(room, OP_CLOSE, closeBody)
-            closeSent = true
+            output = SENT or by(output)
             closeAt = now.raw + request.closeWithin.inWholeNanoseconds
             pongCount = 0
             pingOwed = false
             pingAt = NEVER
             return true
         }
-        if (closeSent) return true
+        if (output != OUT_OPEN) return true
         while (pongCount > 0) {
             val length = pongLengths[pongHead]
             if (room.remaining() < 6 + length) return false
@@ -966,9 +953,10 @@ internal class WsCarrier<C>(
 
     private fun endFor(linkEnd: End<*>): End<C> {
         if (phase != P_OPEN) return refusedEnd(handshakeEnd ?: linkEnd)
-        if (closeReceived && !weClosedFirst) return peerEnd()
-        if (closeSent && weClosedFirst) return if (closeCode == 1000) End.ByUs.Finished else End.ByUs.Reset(codes.of(closeCode))
-        if (closeReceived) return peerEnd()
+        val sent = stage(output) == SENT || stage(output) == FINISHED
+        if (inbound == IN_CLOSED && by(output) != BY_US) return peerEnd()
+        if (sent && by(output) == BY_US) return if (closeCode == 1000) End.ByUs.Finished else End.ByUs.Reset(codes.of(closeCode))
+        if (inbound == IN_CLOSED) return peerEnd()
         return when (linkEnd) {
             is End.Failed.Link -> linkEnd
             is End.Failed.Bound -> linkEnd
@@ -1028,6 +1016,30 @@ internal class WsCarrier<C>(
         const val P_START = 0
         const val P_HANDSHAKE = 1
         const val P_OPEN = 2
+
+        // How input stands: read; or discarded after the peer's close, our failure, or the link finishing without one.
+        const val IN_OPEN = 0
+        const val IN_CLOSED = 1
+        const val IN_FAILED = 2
+        const val IN_GONE = 3
+
+        // Our close frame, as one value: OUT_OPEN, or a stage (owed, on the wire, our side finished) with who began it.
+        const val OUT_OPEN = 0
+        const val OWED = 1
+        const val SENT = 2
+        const val FINISHED = 3
+        const val BY_US = 4
+        const val BY_PEER = 8
+        const val BY_FAILURE = 12
+
+        fun stage(output: Int): Int = output and 3
+
+        fun by(output: Int): Int = output and 12
+
+        // What the machine above last answered: more bytes, hold until its next flush, or no more input.
+        const val A_MORE = 0
+        const val A_HOLD = 1
+        const val A_STOPPED = 2
 
         const val RX_HEADER = 0
         const val RX_PAYLOAD = 1
