@@ -23,7 +23,7 @@ kotlin {
     jvmToolchain(21)
 
     jvm {
-        compilerOptions.jvmTarget.set(JvmTarget.JVM_1_8)
+        compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
     }
 
     if (org.jetbrains.kotlin.konan.target.HostManager.hostIsMac) {

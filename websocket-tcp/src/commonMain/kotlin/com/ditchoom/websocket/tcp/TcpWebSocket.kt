@@ -38,15 +38,14 @@ suspend fun <B> connectTcpWebSocket(
             hostname = connectionOptions.name,
             port = connectionOptions.port,
             config =
-                TransportConfig(
-                    bufferFactory = connectionOptions.bufferFactory,
-                    connectTimeout = connectionOptions.connectionTimeout,
-                    readPolicy = ReadPolicy.Bounded(connectionOptions.readTimeout),
-                    writePolicy = WritePolicy.Bounded(connectionOptions.writeTimeout),
-                    // TLS uses default certificate validation; tcpNoDelay for low-latency framing.
-                    tls = if (connectionOptions.tls) TlsConfig.DEFAULT else null,
-                    io = IoTuning(tcpNoDelay = true),
-                ),
+                TransportConfig.Default
+                    .withBufferFactory(connectionOptions.bufferFactory)
+                    .withConnectTimeout(connectionOptions.connectionTimeout)
+                    .withReadPolicy(ReadPolicy.Bounded(connectionOptions.readTimeout))
+                    .withWritePolicy(WritePolicy.Bounded(connectionOptions.writeTimeout))
+                    // tcpNoDelay for low-latency framing; TLS uses default certificate validation.
+                    .withIo(IoTuning(tcpNoDelay = true))
+                    .let { if (connectionOptions.tls) it.withTls(TlsConfig.Default) else it },
         )
     return try {
         connectWebSocket(

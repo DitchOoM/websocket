@@ -23,9 +23,11 @@ import com.ditchoom.sansio.Next
 import com.ditchoom.sansio.Outlet
 import com.ditchoom.sansio.Reconnect
 import com.ditchoom.sansio.ReconnectDecision
+import com.ditchoom.sansio.Redial
 import com.ditchoom.sansio.Session
 import com.ditchoom.sansio.Transport
 import com.ditchoom.sansio.Want
+import com.ditchoom.socket.TransportConfig
 import com.ditchoom.socket.network.withNetworkMonitor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -43,7 +45,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * A reconnecting session over `WebSocket.over(transport.withNetworkMonitor(), request)` redials when the network comes
+ * A reconnecting session over `WebSocket.over(ClientSocket.transport(host, port, config.withNetworkMonitor()), request)` redials when the network comes
  * back or changes, not when its backoff says: the WebSocket rung must pass `idle` to the rung below it, or the monitor
  * placed there is never heard. In virtual time, a [ScriptedNetworkMonitor] playing the network, no sockets.
  */
@@ -93,9 +95,13 @@ class WebSocketNetworkRedialTest {
         override fun verdict(end: Failure): Failure = end
     }
 
-    /** A rung whose dials all fail, recording the times (ms) it is asked; its waits are the default sleeps. */
+    /**
+     * A rung whose dials all fail, recording the times (ms) it is asked; it waits to dial again as a socket transport
+     * built with [config] does, on the config's redial hints (socket 5.0: the network monitor rides the config).
+     */
     private class Failing(
         override val clock: TestClock,
+        private val config: TransportConfig,
     ) : Transport {
         val dialsAt = ArrayList<Long>()
 
@@ -103,6 +109,11 @@ class WebSocketNetworkRedialTest {
             dialsAt += clock.now().raw / 1_000_000L
             return End.Lost(LossKind.Other)
         }
+
+        override suspend fun idle(
+            until: Nanos,
+            redial: Redial,
+        ) = config.redialHints.idle(clock, until, redial)
     }
 
     private val slow = Reconnect.with { _, _, now -> ReconnectDecision.retryAt(Nanos(now.raw + 600_000_000_000L)) }
@@ -112,8 +123,8 @@ class WebSocketNetworkRedialTest {
         script: ScriptedNetworkMonitor?,
     ): Failing {
         script?.playIn(backgroundScope)
-        val below = Failing(TestClock(testScheduler))
-        val transport = WebSocket.over(below.withNetworkMonitor(monitor), request)
+        val below = Failing(TestClock(testScheduler), TransportConfig.Default.withNetworkMonitor(monitor))
+        val transport = WebSocket.over(below, request)
         backgroundScope.launch { Session(Quiet, Limits.Default, slow).runOn(transport) }
         return below
     }

@@ -21,7 +21,7 @@ import kotlin.time.Duration.Companion.seconds
 class AutobahnClientTest {
     private val host = System.getenv("AUTOBAHN_HOST") ?: "::1"
     private val agent = System.getenv("AUTOBAHN_AGENT") ?: AGENT
-    private val transport = ClientSocket.transport(9001, host, TransportConfig(io = IoTuning(tcpNoDelay = true)))
+    private val transport = ClientSocket.transport(host, 9001, TransportConfig.Default.withIo(IoTuning(tcpNoDelay = true)))
     private val compression =
         when (System.getenv("AUTOBAHN_TAKEOVER")) {
             "reset" -> PerMessageDeflate.Default.withClient(Takeover.Reset).withServer(Takeover.Reset)

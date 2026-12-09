@@ -27,7 +27,7 @@ import kotlin.random.Random
  * at a time is received ([receiveEach] / [receive]); any number of senders may [send] at once.
  *
  * ```
- * WebSocket.connect(ClientSocket.transport(80, "echo.example.com", TransportConfig()), WsRequest("echo.example.com", "/")) { ws ->
+ * WebSocket.connect(ClientSocket.transport("echo.example.com", 80, TransportConfig.Default), WsRequest("echo.example.com", "/")) { ws ->
  *     ws.send("hello")
  *     ws.receive { it.text() }.fold({ println(it) }, { println("ended: $it") })
  * }

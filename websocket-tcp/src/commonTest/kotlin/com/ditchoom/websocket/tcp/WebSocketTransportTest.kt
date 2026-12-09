@@ -141,7 +141,7 @@ private class FakeServerTransport : StreamConnector {
 }
 
 class WebSocketTransportTest {
-    private val config = TransportConfig(bufferFactory = BufferFactory.managed())
+    private val config = TransportConfig.Default.withBufferFactory(BufferFactory.managed())
 
     private suspend fun connectPipe(fake: FakeServerTransport): ByteStream =
         WebSocketTransport(websocketEndpoint = "/pipe", underlying = fake)

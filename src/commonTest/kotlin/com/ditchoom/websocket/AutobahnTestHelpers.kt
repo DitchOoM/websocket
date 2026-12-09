@@ -12,12 +12,12 @@ import com.ditchoom.buffer.flow.Connection
 import com.ditchoom.buffer.flow.ReadPolicy
 import com.ditchoom.buffer.flow.WritePolicy
 import com.ditchoom.buffer.freeIfNeeded
+import com.ditchoom.outcome.orReturn
 import com.ditchoom.socket.ClientSocket
 import com.ditchoom.socket.IoTuning
 import com.ditchoom.socket.TlsConfig
 import com.ditchoom.socket.TransportConfig
 import com.ditchoom.socket.connect
-import com.ditchoom.socket.connectTls
 import com.ditchoom.websocket.codecs.BinaryPassThroughCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -43,19 +43,20 @@ internal suspend fun <B> connectForTest(
 ): Connection<WebSocketMessage<B>> =
     if (hasFullSocketAccess()) {
         val config =
-            TransportConfig(
-                bufferFactory = connectionOptions.bufferFactory,
-                connectTimeout = connectionOptions.connectionTimeout,
-                readPolicy = ReadPolicy.Bounded(connectionOptions.readTimeout),
-                writePolicy = WritePolicy.Bounded(connectionOptions.writeTimeout),
-                io = IoTuning(tcpNoDelay = true),
-            )
+            TransportConfig.Default
+                .withBufferFactory(connectionOptions.bufferFactory)
+                .withConnectTimeout(connectionOptions.connectionTimeout)
+                .withReadPolicy(ReadPolicy.Bounded(connectionOptions.readTimeout))
+                .withWritePolicy(WritePolicy.Bounded(connectionOptions.writeTimeout))
+                .withIo(IoTuning(tcpNoDelay = true))
         // TLS uses default certificate validation.
         val transport =
             if (connectionOptions.tls) {
-                ClientSocket.connectTls(connectionOptions.port, connectionOptions.name, TlsConfig.DEFAULT, config)
+                ClientSocket.connect(connectionOptions.name, connectionOptions.port, config.withTls(TlsConfig.Default)).orReturn {
+                    error("no connection: $it")
+                }
             } else {
-                ClientSocket.connect(connectionOptions.port, connectionOptions.name, config)
+                ClientSocket.connect(connectionOptions.name, connectionOptions.port, config).orReturn { error("no connection: $it") }
             }
         connectWebSocket(
             transport = transport,

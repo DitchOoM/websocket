@@ -8,11 +8,11 @@ import com.ditchoom.buffer.flow.Connection
 import com.ditchoom.buffer.flow.ReadPolicy
 import com.ditchoom.buffer.flow.ReadResult
 import com.ditchoom.buffer.flow.WritePolicy
+import com.ditchoom.outcome.orReturn
 import com.ditchoom.socket.ClientSocket
 import com.ditchoom.socket.SocketClosedException
 import com.ditchoom.socket.TransportConfig
 import com.ditchoom.socket.connect
-import com.ditchoom.socket.connectTls
 import com.ditchoom.websocket.CompressionOptions
 import com.ditchoom.websocket.WebSocketConnectionOptions
 import com.ditchoom.websocket.WebSocketMessage
@@ -36,21 +36,13 @@ fun interface StreamConnector {
     ): ByteStream
 }
 
-/** The connector for plain TCP, or TLS with default validation when [TransportConfig.tls] is set. */
+/** The connector for plain TCP, or TLS when [config] carries it ([TransportConfig.withTls]). */
 object TcpStreams : StreamConnector {
-    @Suppress("DEPRECATION") // TransportConfig.tls still says whether this connection is TLS
     override suspend fun connect(
         hostname: String,
         port: Int,
         config: TransportConfig,
-    ): ByteStream {
-        val tls = config.tls
-        return if (tls != null) {
-            ClientSocket.connectTls(port, hostname, tls, config.copy(tls = null))
-        } else {
-            ClientSocket.connect(port, hostname, config)
-        }
-    }
+    ): ByteStream = ClientSocket.connect(hostname, port, config).orReturn { error("no connection to $hostname:$port: $it") }
 }
 
 /**
