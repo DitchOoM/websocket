@@ -4,7 +4,8 @@ import com.ditchoom.buffer.codec.Codec
 import com.ditchoom.buffer.flow.Connection
 import com.ditchoom.buffer.flow.ReadPolicy
 import com.ditchoom.buffer.flow.WritePolicy
-import com.ditchoom.socket.IoTuning
+import com.ditchoom.outcome.Outcome
+import com.ditchoom.outcome.orReturn
 import com.ditchoom.socket.TlsConfig
 import com.ditchoom.socket.TransportConfig
 import com.ditchoom.websocket.WebSocketConnectionOptions
@@ -18,7 +19,9 @@ import kotlinx.coroutines.withContext
 /**
  * Opens a TCP connection and establishes a WebSocket over it using the
  * library's full RFC 6455 implementation (handshake, framing, masking,
- * permessage-deflate).
+ * permessage-deflate). A connection that could not be made is socket's failure
+ * (`Unreachable`, `Untrusted`, ...); a handshake the server refused throws
+ * [com.ditchoom.websocket.WebSocketException].
  *
  * This is the convenience entry point for platforms with raw socket access
  * (JVM, Android, iOS/macOS, Linux, Node.js). It combines [TcpStreams]
@@ -32,27 +35,30 @@ suspend fun <B> connectTcpWebSocket(
     connectionOptions: WebSocketConnectionOptions,
     binaryCodec: Codec<B>,
     parentScope: CoroutineScope? = null,
-): Connection<WebSocketMessage<B>> {
+): Outcome<Connection<WebSocketMessage<B>>> {
     val transport =
-        TcpStreams.connect(
-            hostname = connectionOptions.name,
-            port = connectionOptions.port,
-            config =
-                TransportConfig.Default
-                    .withBufferFactory(connectionOptions.bufferFactory)
-                    .withConnectTimeout(connectionOptions.connectionTimeout)
-                    .withReadPolicy(ReadPolicy.Bounded(connectionOptions.readTimeout))
-                    .withWritePolicy(WritePolicy.Bounded(connectionOptions.writeTimeout))
-                    // tcpNoDelay for low-latency framing; TLS uses default certificate validation.
-                    .withIo(IoTuning(tcpNoDelay = true))
-                    .let { if (connectionOptions.tls) it.withTls(TlsConfig.Default) else it },
-        )
+        TcpStreams
+            .connect(
+                hostname = connectionOptions.name,
+                port = connectionOptions.port,
+                config =
+                    TransportConfig.Default
+                        .withBufferFactory(connectionOptions.bufferFactory)
+                        .withConnectTimeout(connectionOptions.connectionTimeout)
+                        .withReadPolicy(ReadPolicy.Bounded(connectionOptions.readTimeout))
+                        .withWritePolicy(WritePolicy.Bounded(connectionOptions.writeTimeout))
+                        // Nagle off for low-latency framing; TLS uses default certificate validation.
+                        .withNoDelay()
+                        .let { if (connectionOptions.tls) it.withTls(TlsConfig.Default) else it },
+            ).orReturn { return Outcome.failed(it) }
     return try {
-        connectWebSocket(
-            transport = transport,
-            connectionOptions = connectionOptions,
-            binaryCodec = binaryCodec,
-            parentScope = parentScope,
+        Outcome.ok(
+            connectWebSocket(
+                transport = transport,
+                connectionOptions = connectionOptions,
+                binaryCodec = binaryCodec,
+                parentScope = parentScope,
+            ),
         )
     } catch (t: Throwable) {
         // The handshake failed, so no connection took ownership of the transport.
@@ -70,4 +76,4 @@ suspend fun <B> connectTcpWebSocket(
 suspend fun connectTcpWebSocket(
     connectionOptions: WebSocketConnectionOptions,
     parentScope: CoroutineScope? = null,
-): Connection<WebSocketMessage<Unit>> = connectTcpWebSocket(connectionOptions, EmptyCodec, parentScope)
+): Outcome<Connection<WebSocketMessage<Unit>>> = connectTcpWebSocket(connectionOptions, EmptyCodec, parentScope)

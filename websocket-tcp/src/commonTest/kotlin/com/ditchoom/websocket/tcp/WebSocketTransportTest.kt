@@ -8,6 +8,8 @@ import com.ditchoom.buffer.flow.ReadPolicy
 import com.ditchoom.buffer.flow.ReadResult
 import com.ditchoom.buffer.flow.WritePolicy
 import com.ditchoom.buffer.managed
+import com.ditchoom.outcome.Outcome
+import com.ditchoom.outcome.orReturn
 import com.ditchoom.socket.SocketClosedException
 import com.ditchoom.socket.TransportConfig
 import com.ditchoom.websocket.WebSocketException
@@ -27,6 +29,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -137,7 +140,7 @@ private class FakeServerTransport : StreamConnector {
         hostname: String,
         port: Int,
         config: TransportConfig,
-    ): ByteStream = stream
+    ): Outcome<ByteStream> = Outcome.ok(stream)
 }
 
 class WebSocketTransportTest {
@@ -146,6 +149,7 @@ class WebSocketTransportTest {
     private suspend fun connectPipe(fake: FakeServerTransport): ByteStream =
         WebSocketTransport(websocketEndpoint = "/pipe", underlying = fake)
             .connect("localhost", 80, config)
+            .orReturn { fail("no pipe: $it") }
 
     private fun ReadResult.payloadBytes(): ByteArray {
         val data = assertIs<ReadResult.Data>(this)

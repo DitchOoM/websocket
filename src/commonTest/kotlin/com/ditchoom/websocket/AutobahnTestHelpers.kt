@@ -14,7 +14,6 @@ import com.ditchoom.buffer.flow.WritePolicy
 import com.ditchoom.buffer.freeIfNeeded
 import com.ditchoom.outcome.orReturn
 import com.ditchoom.socket.ClientSocket
-import com.ditchoom.socket.IoTuning
 import com.ditchoom.socket.TlsConfig
 import com.ditchoom.socket.TransportConfig
 import com.ditchoom.socket.connect
@@ -48,7 +47,7 @@ internal suspend fun <B> connectForTest(
                 .withConnectTimeout(connectionOptions.connectionTimeout)
                 .withReadPolicy(ReadPolicy.Bounded(connectionOptions.readTimeout))
                 .withWritePolicy(WritePolicy.Bounded(connectionOptions.writeTimeout))
-                .withIo(IoTuning(tcpNoDelay = true))
+                .withNoDelay()
         // TLS uses default certificate validation.
         val transport =
             if (connectionOptions.tls) {

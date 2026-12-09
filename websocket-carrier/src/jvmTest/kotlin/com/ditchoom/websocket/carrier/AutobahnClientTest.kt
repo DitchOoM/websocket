@@ -2,7 +2,6 @@ package com.ditchoom.websocket.carrier
 
 import com.ditchoom.sansio.Limits
 import com.ditchoom.socket.ClientSocket
-import com.ditchoom.socket.IoTuning
 import com.ditchoom.socket.TransportConfig
 import com.ditchoom.socket.transport
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +20,7 @@ import kotlin.time.Duration.Companion.seconds
 class AutobahnClientTest {
     private val host = System.getenv("AUTOBAHN_HOST") ?: "::1"
     private val agent = System.getenv("AUTOBAHN_AGENT") ?: AGENT
-    private val transport = ClientSocket.transport(host, 9001, TransportConfig.Default.withIo(IoTuning(tcpNoDelay = true)))
+    private val transport = ClientSocket.transport(host, 9001, TransportConfig.Default.withNoDelay())
     private val compression =
         when (System.getenv("AUTOBAHN_TAKEOVER")) {
             "reset" -> PerMessageDeflate.Default.withClient(Takeover.Reset).withServer(Takeover.Reset)

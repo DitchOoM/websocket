@@ -5,9 +5,11 @@ import com.ditchoom.buffer.Charset
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.flow.ReadResult
+import com.ditchoom.outcome.orReturn
+import com.ditchoom.socket.BoundServer
 import com.ditchoom.socket.ClientSocket
 import com.ditchoom.socket.ServerSocket
-import com.ditchoom.socket.allocate
+import com.ditchoom.socket.bind
 import com.ditchoom.websocket.WebSocketConnectionOptions
 import com.ditchoom.websocket.WebSocketException
 import com.ditchoom.websocket.WebSocketMessage
@@ -28,6 +30,7 @@ import platform.posix.readdir
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.fail
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -70,29 +73,21 @@ class DescriptorLeakTest {
 
     /** Serves each connection with [respond] after reading its upgrade request. */
     private suspend fun CoroutineScope.serve(
-        server: ServerSocket,
+        server: BoundServer,
         respond: suspend (client: ClientSocket, clientKey: String) -> Unit,
     ) = launch(Dispatchers.Default) {
-        server.bind().collect { client ->
-            launch {
-                try {
-                    val request = (client.read(5.seconds) as ReadResult.Data).buffer
-                    val requestText = request.readString(request.remaining(), Charset.UTF8)
-                    val key =
-                        requestText
-                            .lineSequence()
-                            .first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }
-                            .substringAfter(":")
-                            .trim()
-                    respond(client, key)
-                } catch (_: Exception) {
-                } finally {
-                    try {
-                        client.close()
-                    } catch (_: Exception) {
-                    }
-                }
-            }
+        // serve closes each connection when its handler returns, and a handler that throws ends only its own.
+        server.serve {
+            val client = this
+            val request = (client.read(5.seconds) as ReadResult.Data).buffer
+            val requestText = request.readString(request.remaining(), Charset.UTF8)
+            val key =
+                requestText
+                    .lineSequence()
+                    .first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }
+                    .substringAfter(":")
+                    .trim()
+            respond(client, key)
         }
     }
 
@@ -104,7 +99,7 @@ class DescriptorLeakTest {
     @Test
     fun serverInitiatedCloseReleasesTheDescriptor() =
         runRealTimeTest {
-            val server = ServerSocket.allocate()
+            val server = ServerSocket.bind(0, host = "127.0.0.1").orReturn { fail("not bound: $it") }
             val serving =
                 serve(server) { client, key ->
                     client.write(
@@ -122,10 +117,10 @@ class DescriptorLeakTest {
                     }
                 }
             delay(200)
-            val port = server.port()
+            val port = server.port
             val baseline = openDescriptorCount()
             repeat(rounds) {
-                val connection = connectTcpWebSocket(optionsFor(port))
+                val connection = connectTcpWebSocket(optionsFor(port)).orReturn { fail("no connection: $it") }
                 withTimeout(10.seconds) {
                     connection.receive().first { it is WebSocketMessage.Close }
                 }
@@ -141,7 +136,7 @@ class DescriptorLeakTest {
     @Test
     fun rejectedHandshakeReleasesTheDescriptor() =
         runRealTimeTest {
-            val server = ServerSocket.allocate()
+            val server = ServerSocket.bind(0, host = "127.0.0.1").orReturn { fail("not bound: $it") }
             val serving =
                 serve(server) { client, _ ->
                     client.write(text("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"), 5.seconds)
@@ -151,10 +146,10 @@ class DescriptorLeakTest {
                     }
                 }
             delay(200)
-            val port = server.port()
+            val port = server.port
             val baseline = openDescriptorCount()
             repeat(rounds) {
-                assertFailsWith<WebSocketException> { connectTcpWebSocket(optionsFor(port)) }
+                assertFailsWith<WebSocketException> { connectTcpWebSocket(optionsFor(port)).orReturn { fail("no connection: $it") } }
             }
             settle()
             val after = openDescriptorCount()

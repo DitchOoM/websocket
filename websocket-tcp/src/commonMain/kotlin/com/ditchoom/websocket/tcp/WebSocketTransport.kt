@@ -8,6 +8,7 @@ import com.ditchoom.buffer.flow.Connection
 import com.ditchoom.buffer.flow.ReadPolicy
 import com.ditchoom.buffer.flow.ReadResult
 import com.ditchoom.buffer.flow.WritePolicy
+import com.ditchoom.outcome.Outcome
 import com.ditchoom.outcome.orReturn
 import com.ditchoom.socket.ClientSocket
 import com.ditchoom.socket.SocketClosedException
@@ -24,16 +25,17 @@ import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration
 
 /**
- * Opens a [ByteStream] to [hostname]:[port] as [config] says. socket 5.0 removed its `Transport` interface (the 4.x
- * fallback-chain rung this module's [WebSocketTransport] implemented), so a connector is this module's own, one method
- * long: the plain TCP one is [TcpStreams], and [WebSocketTransport] is one too.
+ * Opens a [ByteStream] to [hostname]:[port] as [config] says, or answers why not: socket's connect failures
+ * (`Unreachable`, `Untrusted`, `NoCommonProtocol`, ...), never an exception. socket 5.0 removed its `Transport` interface
+ * (the 4.x fallback-chain rung this module's [WebSocketTransport] implemented), so a connector is this module's own,
+ * one method long: the plain TCP one is [TcpStreams], and [WebSocketTransport] is one too.
  */
 fun interface StreamConnector {
     suspend fun connect(
         hostname: String,
         port: Int,
         config: TransportConfig,
-    ): ByteStream
+    ): Outcome<ByteStream>
 }
 
 /** The connector for plain TCP, or TLS when [config] carries it ([TransportConfig.withTls]). */
@@ -42,7 +44,7 @@ object TcpStreams : StreamConnector {
         hostname: String,
         port: Int,
         config: TransportConfig,
-    ): ByteStream = ClientSocket.connect(hostname, port, config).orReturn { error("no connection to $hostname:$port: $it") }
+    ): Outcome<ByteStream> = ClientSocket.connect(hostname, port, config)
 }
 
 /**
@@ -58,6 +60,9 @@ object TcpStreams : StreamConnector {
  * only the uniform (host, port, config) surface. TLS follows [TransportConfig.tls] — `wss` when
  * present, plain `ws` otherwise — so the chain's TLS-uniformity invariant is the caller's config,
  * stated once.
+ *
+ * A connect the [underlying] connector could not make is its failure; a handshake the server refused throws
+ * [com.ditchoom.websocket.WebSocketException], as [connectWebSocket] does.
  *
  * Semantics of the returned [ByteStream]:
  * - `write()` sends one binary frame per call; `read()` yields one data payload per call.
@@ -82,8 +87,8 @@ class WebSocketTransport(
         hostname: String,
         port: Int,
         config: TransportConfig,
-    ): ByteStream {
-        val stream = underlying.connect(hostname, port, config)
+    ): Outcome<ByteStream> {
+        val stream = underlying.connect(hostname, port, config).orReturn { return Outcome.failed(it) }
         val options =
             WebSocketConnectionOptions(
                 name = hostname,
@@ -110,7 +115,7 @@ class WebSocketTransport(
                 }
                 throw t
             }
-        return WebSocketByteStream(connection, config)
+        return Outcome.ok(WebSocketByteStream(connection, config))
     }
 }
 
