@@ -22,6 +22,7 @@ import com.ditchoom.socket.connect
 import com.ditchoom.socket.read
 import com.ditchoom.websocket.CompressionOptions
 import com.ditchoom.websocket.WebSocketConnectionOptions
+import com.ditchoom.websocket.RightSizedReads
 import com.ditchoom.websocket.WebSocketMessage
 import com.ditchoom.websocket.codecs.BinaryPassThroughCodec
 import com.ditchoom.websocket.connectWebSocket
@@ -66,7 +67,8 @@ fun ClientSocket.asByteStream(): ByteStream = ClientSocketStream(this)
 
 private class ClientSocketStream(
     private val socket: ClientSocket,
-) : ByteStream {
+) : ByteStream,
+    RightSizedReads {
     override val isOpen: Boolean get() = socket.isOpen
 
     override val readPolicy: ReadPolicy get() = socket.readPolicy

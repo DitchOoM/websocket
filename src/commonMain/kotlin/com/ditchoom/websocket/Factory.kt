@@ -34,6 +34,12 @@ import kotlinx.coroutines.CoroutineScope
 private const val COMPACT_READ_THRESHOLD = 4096
 
 /**
+ * A [ByteStream] whose every read already returns a buffer of exactly the bytes it carries (one copy, made by the
+ * stream), never a pool-sized one, so [connectWebSocket] does not compact its small reads a second time.
+ */
+interface RightSizedReads
+
+/**
  * Connects a WebSocket over the given [ByteStream] and returns a ready-to-use
  * [Connection]. The connection is guaranteed to be established when this returns —
  * impossible to send on an unconnected client.
@@ -126,7 +132,7 @@ suspend fun <B> connectWebSocket(
                             // bytes into a right-sized buffer frees the pool buffer for immediate
                             // reuse. The copy comes from the seed factory because the pool is
                             // single-bucket: pool.acquire would hand back another full-size buffer.
-                            if (buffer.remaining() <= COMPACT_READ_THRESHOLD) {
+                            if (buffer.remaining() <= COMPACT_READ_THRESHOLD && transport !is RightSizedReads) {
                                 val compact = bufferFactory.allocate(buffer.remaining())
                                 compact.write(buffer)
                                 compact.resetForRead()
