@@ -7,7 +7,6 @@ import com.ditchoom.buffer.flow.WritePolicy
 import com.ditchoom.socket.IoTuning
 import com.ditchoom.socket.TlsConfig
 import com.ditchoom.socket.TransportConfig
-import com.ditchoom.socket.transport.TcpTransport
 import com.ditchoom.websocket.WebSocketConnectionOptions
 import com.ditchoom.websocket.WebSocketMessage
 import com.ditchoom.websocket.codecs.EmptyCodec
@@ -22,7 +21,7 @@ import kotlinx.coroutines.withContext
  * permessage-deflate).
  *
  * This is the convenience entry point for platforms with raw socket access
- * (JVM, Android, iOS/macOS, Linux, Node.js). It combines [TcpTransport]
+ * (JVM, Android, iOS/macOS, Linux, Node.js). It combines [TcpStreams]
  * with [connectWebSocket] in a single call.
  *
  * For browser JS, use `connectBrowserWebSocket` from the core module.
@@ -35,7 +34,7 @@ suspend fun <B> connectTcpWebSocket(
     parentScope: CoroutineScope? = null,
 ): Connection<WebSocketMessage<B>> {
     val transport =
-        TcpTransport().connect(
+        TcpStreams.connect(
             hostname = connectionOptions.name,
             port = connectionOptions.port,
             config =

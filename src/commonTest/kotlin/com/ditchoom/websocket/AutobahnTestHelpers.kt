@@ -12,10 +12,12 @@ import com.ditchoom.buffer.flow.Connection
 import com.ditchoom.buffer.flow.ReadPolicy
 import com.ditchoom.buffer.flow.WritePolicy
 import com.ditchoom.buffer.freeIfNeeded
+import com.ditchoom.socket.ClientSocket
 import com.ditchoom.socket.IoTuning
 import com.ditchoom.socket.TlsConfig
 import com.ditchoom.socket.TransportConfig
-import com.ditchoom.socket.transport.TcpTransport
+import com.ditchoom.socket.connect
+import com.ditchoom.socket.connectTls
 import com.ditchoom.websocket.codecs.BinaryPassThroughCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -29,7 +31,7 @@ import kotlin.time.TimeSource
 /**
  * Connects a WebSocket the way a consumer of the library would on the current
  * platform: on targets with raw socket access (JVM, Android, iOS/macOS/tvOS/watchOS,
- * Linux, Node.js) this opens a [TcpTransport] and drives the full [connectWebSocket]
+ * Linux, Node.js) this opens a [ClientSocket] and drives the full [connectWebSocket]
  * framing/handshake/compression path; on browser JS it resolves to
  * [connectBrowserWebSocket][connectBrowserPath] → [BrowserWebSocketController]
  * and hits the platform's native `WebSocket` API. Writing tests against this
@@ -40,20 +42,21 @@ internal suspend fun <B> connectForTest(
     binaryCodec: Codec<B>,
 ): Connection<WebSocketMessage<B>> =
     if (hasFullSocketAccess()) {
-        val transport =
-            TcpTransport().connect(
-                hostname = connectionOptions.name,
-                port = connectionOptions.port,
-                config =
-                    TransportConfig(
-                        bufferFactory = connectionOptions.bufferFactory,
-                        connectTimeout = connectionOptions.connectionTimeout,
-                        readPolicy = ReadPolicy.Bounded(connectionOptions.readTimeout),
-                        writePolicy = WritePolicy.Bounded(connectionOptions.writeTimeout),
-                        tls = if (connectionOptions.tls) TlsConfig.DEFAULT else null,
-                        io = IoTuning(tcpNoDelay = true),
-                    ),
+        val config =
+            TransportConfig(
+                bufferFactory = connectionOptions.bufferFactory,
+                connectTimeout = connectionOptions.connectionTimeout,
+                readPolicy = ReadPolicy.Bounded(connectionOptions.readTimeout),
+                writePolicy = WritePolicy.Bounded(connectionOptions.writeTimeout),
+                io = IoTuning(tcpNoDelay = true),
             )
+        // TLS uses default certificate validation.
+        val transport =
+            if (connectionOptions.tls) {
+                ClientSocket.connectTls(connectionOptions.port, connectionOptions.name, TlsConfig.DEFAULT, config)
+            } else {
+                ClientSocket.connect(connectionOptions.port, connectionOptions.name, config)
+            }
         connectWebSocket(
             transport = transport,
             connectionOptions = connectionOptions,

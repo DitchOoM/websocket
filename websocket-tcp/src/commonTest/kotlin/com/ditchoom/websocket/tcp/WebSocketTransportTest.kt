@@ -10,7 +10,6 @@ import com.ditchoom.buffer.flow.WritePolicy
 import com.ditchoom.buffer.managed
 import com.ditchoom.socket.SocketClosedException
 import com.ditchoom.socket.TransportConfig
-import com.ditchoom.socket.transport.Transport
 import com.ditchoom.websocket.WebSocketException
 import com.ditchoom.websocket.handshake.computeAcceptKey
 import kotlinx.coroutines.CoroutineScope
@@ -131,7 +130,7 @@ private class FakeServerByteStream : ByteStream {
     }
 }
 
-private class FakeServerTransport : Transport {
+private class FakeServerTransport : StreamConnector {
     val stream = FakeServerByteStream()
 
     override suspend fun connect(

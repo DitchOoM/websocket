@@ -8,10 +8,11 @@ import com.ditchoom.buffer.flow.Connection
 import com.ditchoom.buffer.flow.ReadPolicy
 import com.ditchoom.buffer.flow.ReadResult
 import com.ditchoom.buffer.flow.WritePolicy
+import com.ditchoom.socket.ClientSocket
 import com.ditchoom.socket.SocketClosedException
 import com.ditchoom.socket.TransportConfig
-import com.ditchoom.socket.transport.TcpTransport
-import com.ditchoom.socket.transport.Transport
+import com.ditchoom.socket.connect
+import com.ditchoom.socket.connectTls
 import com.ditchoom.websocket.CompressionOptions
 import com.ditchoom.websocket.WebSocketConnectionOptions
 import com.ditchoom.websocket.WebSocketMessage
@@ -23,7 +24,37 @@ import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration
 
 /**
- * WebSocket as a [Transport] rung — the inverse of [connectWebSocket]: instead of the caller
+ * Opens a [ByteStream] to [hostname]:[port] as [config] says. socket 5.0 removed its `Transport` interface (the 4.x
+ * fallback-chain rung this module's [WebSocketTransport] implemented), so a connector is this module's own, one method
+ * long: the plain TCP one is [TcpStreams], and [WebSocketTransport] is one too.
+ */
+fun interface StreamConnector {
+    suspend fun connect(
+        hostname: String,
+        port: Int,
+        config: TransportConfig,
+    ): ByteStream
+}
+
+/** The connector for plain TCP, or TLS with default validation when [TransportConfig.tls] is set. */
+object TcpStreams : StreamConnector {
+    @Suppress("DEPRECATION") // TransportConfig.tls still says whether this connection is TLS
+    override suspend fun connect(
+        hostname: String,
+        port: Int,
+        config: TransportConfig,
+    ): ByteStream {
+        val tls = config.tls
+        return if (tls != null) {
+            ClientSocket.connectTls(port, hostname, tls, config.copy(tls = null))
+        } else {
+            ClientSocket.connect(port, hostname, config)
+        }
+    }
+}
+
+/**
+ * WebSocket as a [StreamConnector] rung — the inverse of [connectWebSocket]: instead of the caller
  * bringing a [ByteStream] and getting WebSocket messages, the caller asks for a connection and
  * gets a [ByteStream] whose bytes ride binary WebSocket frames. This is what lets WebSocket sit
  * in a socket `FallbackTransport` chain (QUIC → WebTransport → TCP → **WebSocket**) as the
@@ -52,9 +83,9 @@ class WebSocketTransport(
     private val protocols: List<String> = emptyList(),
     private val requestCompression: Boolean = false,
     private val compressionOptions: CompressionOptions = CompressionOptions(),
-    private val underlying: Transport = TcpTransport(),
+    private val underlying: StreamConnector = TcpStreams,
     private val parentScope: CoroutineScope? = null,
-) : Transport {
+) : StreamConnector {
     override suspend fun connect(
         hostname: String,
         port: Int,
