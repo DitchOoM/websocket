@@ -3,7 +3,7 @@ package com.ditchoom.websocket.carrier
 import com.ditchoom.sansio.Limits
 import com.ditchoom.socket.ClientSocket
 import com.ditchoom.socket.TransportConfig
-import com.ditchoom.socket.transport
+import com.ditchoom.socket.tcp.transport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull

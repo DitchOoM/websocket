@@ -18,7 +18,7 @@ import com.ditchoom.socket.SocketClosedException
 import com.ditchoom.socket.SocketTimeoutException
 import com.ditchoom.socket.TimeoutContext
 import com.ditchoom.socket.TransportConfig
-import com.ditchoom.socket.connect
+import com.ditchoom.socket.tcp.connect
 import com.ditchoom.socket.read
 import com.ditchoom.websocket.CompressionOptions
 import com.ditchoom.websocket.WebSocketConnectionOptions

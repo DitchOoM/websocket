@@ -6,10 +6,10 @@ import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.flow.ReadPolicy
 import com.ditchoom.outcome.orReturn
-import com.ditchoom.socket.BoundServer
+import com.ditchoom.socket.tcp.BoundServer
 import com.ditchoom.socket.ClientSocket
 import com.ditchoom.socket.ServerSocket
-import com.ditchoom.socket.bind
+import com.ditchoom.socket.tcp.bind
 import com.ditchoom.socket.read
 import com.ditchoom.websocket.WebSocketConnectionOptions
 import com.ditchoom.websocket.WebSocketException
