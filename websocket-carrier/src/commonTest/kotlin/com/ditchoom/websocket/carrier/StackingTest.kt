@@ -1,6 +1,7 @@
 package com.ditchoom.websocket.carrier
 
-import com.ditchoom.sansio.End
+import com.ditchoom.outcome.End
+import com.ditchoom.outcome.Failure
 import com.ditchoom.sansio.Limits
 import com.ditchoom.sansio.LinkAttempt
 import com.ditchoom.sansio.Machine
@@ -28,14 +29,13 @@ import kotlin.test.assertTrue
 class StackingTest {
     private class One(
         private val machine: Machine,
-    ) : MachineFactory<WsCloseCode> {
+    ) : MachineFactory {
         override fun machine(
-            session: Session<WsCloseCode>,
-            link: LinkAttempt<WsCloseCode>,
+            session: Session,
+            link: LinkAttempt,
         ): Machine = machine
 
-        @Suppress("UNCHECKED_CAST")
-        override fun verdict(end: End<*>): End<WsCloseCode> = end as End<WsCloseCode>
+        override fun verdict(end: Failure): Failure = end
     }
 
     @Test
@@ -71,6 +71,8 @@ class StackingTest {
             h.feed(serverFrame(8, closePayload(1000)).buffer())
             h.finish()
             run.join()
-            assertEquals(End.ByUs.Finished, above.ends.single())
+            val end = above.ends.single()
+            assertTrue(end is End.WeClosed, "$end")
+            assertEquals(WsCloseCode.Normal, end.code)
         }
 }

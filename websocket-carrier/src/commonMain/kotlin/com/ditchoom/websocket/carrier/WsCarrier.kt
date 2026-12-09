@@ -6,29 +6,32 @@ import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.managed
+import com.ditchoom.http.RequestContent
+import com.ditchoom.http.ResponseEvents
 import com.ditchoom.http.h1.H1Client
-import com.ditchoom.http.h1.H1Code
 import com.ditchoom.http.h1.H1Settings
 import com.ditchoom.http.h1.ReceivedResponse
-import com.ditchoom.http.h1.RequestContent
-import com.ditchoom.http.h1.ResponseEvents
+import com.ditchoom.outcome.CodeDecoder
+import com.ditchoom.outcome.End
+import com.ditchoom.outcome.EndCode
+import com.ditchoom.outcome.Failure
+import com.ditchoom.outcome.Limit
+import com.ditchoom.outcome.LossKind
+import com.ditchoom.outcome.PeerReason
 import com.ditchoom.sansio.ChainedBytes
-import com.ditchoom.sansio.End
-import com.ditchoom.sansio.EndDetail
+import com.ditchoom.sansio.Credit
 import com.ditchoom.sansio.Fields
 import com.ditchoom.sansio.Inlet
 import com.ditchoom.sansio.Kept
-import com.ditchoom.sansio.Limit
 import com.ditchoom.sansio.Machine
 import com.ditchoom.sansio.Mark
 import com.ditchoom.sansio.Nanos
 import com.ditchoom.sansio.Next
 import com.ditchoom.sansio.Outlet
-import com.ditchoom.sansio.PeerReason
 import com.ditchoom.sansio.Probe
 import com.ditchoom.sansio.Put
-import com.ditchoom.sansio.ResetCode
 import com.ditchoom.sansio.Want
+import com.ditchoom.sansio.peerReasonOf
 import kotlin.random.Random
 
 /**
@@ -42,12 +45,12 @@ import kotlin.random.Random
  *   machine leaves unread across a frame boundary, and every inflated byte, live in the carrier's own bytes.
  * - Outbound: what [above] writes is framed per [WsRequest.boundary], deflated when negotiated, and masked into the
  *   link's room (a copy: the caller's bytes are never masked in place, so a body kept for resend stays intact).
- * - Pings are answered, a [Probe] pings, `cut(Mark.Finished)` closes in order; the end reaches [above] typed in [C].
+ * - Pings are answered, a [Probe] pings, `cut(Mark.Finished)` closes in order; the end reaches [above] as an [End] (or, for a refused upgrade, a [WsRefusal]).
  */
-internal class WsCarrier<C>(
+internal class WsCarrier(
     private val above: Machine,
     private val request: WsRequest,
-    private val codes: WsCodes<C>,
+    private val codes: CodeDecoder,
     private val maxMessageBytes: Long,
     private val maxQueuedSendBytes: Long,
     private val factory: BufferFactory,
@@ -63,11 +66,10 @@ internal class WsCarrier<C>(
     private var handshakeAt = NEVER
 
     // How the link ends for [above]; decided as soon as it is known, delivered once at [onEnd].
-    private var verdict: End<C>? = null
+    private var verdict: Failure? = null
     private var delivered = false
     private var refusal: WsRefusal? = null
-    private var refusalReason: PeerReason = PeerReason.None
-    private var handshakeEnd: End<*>? = null
+    private var handshakeEnd: Failure? = null
 
     // ── negotiated ──────────────────────────────────────────────────────────────────────────────────────────────
     private var inflater: WsInflater? = null
@@ -172,17 +174,17 @@ internal class WsCarrier<C>(
             phase = P_HANDSHAKE
             handshakeAt = now.raw + request.handshakeWithin.inWholeNanoseconds
             val begun = h1.upgrade(upgradeHead(request, key), RequestContent.None, events, framer)
-            if (begun != com.ditchoom.http.h1.Begun.Started) return abort(End.Failed.Link.Lost(EndDetail.None))
+            if (begun != com.ditchoom.http.h1.Begun.Started) return abort(End.Lost(LossKind.Other))
         }
         val next = h1.onFlush(out, now)
         if (phase != P_HANDSHAKE) return next
         handshakeEnd?.let { return abort(refusedEnd(it)) }
-        if (now.raw >= handshakeAt) return abort(End.Failed.Bound.Deadline(WsFrames.Handshake))
+        if (now.raw >= handshakeAt) return abort(End.Lost(WsLoss.HandshakeTimedOut))
         return earliest(next, handshakeAt)
     }
 
     override fun onEnd(
-        end: End<*>,
+        end: Failure,
         now: Nanos,
     ) {
         this.now = now
@@ -195,37 +197,41 @@ internal class WsCarrier<C>(
     // ── the upgrade ─────────────────────────────────────────────────────────────────────────────────────────────
 
     private val events =
-        object : ResponseEvents {
+        object : ResponseEvents<ReceivedResponse> {
             override fun head(response: ReceivedResponse) {
                 val code = response.status.code
                 if (code in 100..199 && code != 101) return
                 if (code != 101) {
-                    refusal = WsRefusal.Status(response.status)
-                    refusalReason = PeerReason.None
+                    refusal = WsRefusal.Status(response.status, PeerReason.None)
                     return
                 }
+                switched = true
                 checkSwitch(response.fields, request, expectedAccept, { negotiated = it }, { refusal = WsRefusal.Invalid(it) })
             }
 
             override fun piece(content: Kept) = content.release()
 
-            override fun ended(end: End<*>) {
-                if (end is End.ByPeer.Finished<*> && end.code == H1Code.Switched) return
+            override fun ended(
+                end: End,
+                trailers: Fields,
+            ) {
+                if (end === End.PeerFinished && switched) return
                 handshakeEnd = end
             }
         }
 
     private var negotiated: Negotiated? = null
+    private var switched = false
 
-    private fun refusedEnd(httpEnd: End<*>): End<C> =
+    private fun refusedEnd(httpEnd: Failure): Failure =
         when (val r = refusal) {
             null ->
                 when (httpEnd) {
-                    is End.Failed.Link -> httpEnd
-                    is End.Failed.Bound -> httpEnd
-                    else -> End.Failed.Link.Lost(HandshakeEnded(httpEnd))
+                    is End.Lost, is End.Overrun -> httpEnd
+                    is End.Violated, is End.Truncated -> End.Lost(WsLoss.HandshakeEnded)
+                    else -> if (httpEnd is End) End.Lost(WsLoss.HandshakeEnded) else httpEnd
                 }
-            else -> End.Failed.Link.Refused(r, refusalReason)
+            else -> r
         }
 
     /** The machine the switched connection hands every later byte and call to. */
@@ -243,14 +249,14 @@ internal class WsCarrier<C>(
             ): Next = framedFlush(out)
 
             override fun onEnd(
-                end: End<*>,
+                end: Failure,
                 now: Nanos,
             ) = Unit
         }
 
     private fun open(): Boolean {
         refusal?.let {
-            abort(End.Failed.Link.Refused(it, refusalReason))
+            abort(it)
             return false
         }
         val n = negotiated ?: return false
@@ -593,7 +599,7 @@ internal class WsCarrier<C>(
                         val text = BufferFactory.managed().allocate(length - 2)
                         for (i in 2 until length) text.writeByte(b[at + i])
                         text.resetForRead()
-                        reason = PeerReason.Text(text)
+                        reason = peerReasonOf(text)
                     }
                     peerCode = code
                 } else {
@@ -634,7 +640,7 @@ internal class WsCarrier<C>(
         code: Int,
         violation: WsViolation,
     ): Int {
-        if (verdict == null) verdict = End.Failed.Protocol.Violation(codes.of(code), violation)
+        if (verdict == null) verdict = violation
         closeOnError(code)
         return STOP
     }
@@ -645,7 +651,7 @@ internal class WsCarrier<C>(
     }
 
     private fun overrunStep(): Int {
-        if (verdict == null) verdict = End.Failed.Bound.Overrun(Limit.MessageBytes, maxMessageBytes)
+        if (verdict == null) verdict = End.Overrun(Limit.MessageBytes, maxMessageBytes)
         closeOnError(1009)
         return STOP
     }
@@ -665,7 +671,7 @@ internal class WsCarrier<C>(
         if (inbound != IN_OPEN) return
         inbound = IN_GONE
         if (verdict == null && rx == RX_PAYLOAD) {
-            verdict = End.Failed.Protocol.Truncated(WsFrames.Data, frameLength, frameLength - frameLeft)
+            verdict = End.Truncated(WsFrames.Data, frameLength, frameLength - frameLeft)
         }
     }
 
@@ -686,7 +692,7 @@ internal class WsCarrier<C>(
             var aborted = false
             next.fold({}, {}, { code ->
                 aborted = true
-                if (verdict == null) verdict = End.ByUs.Reset(codes.of(1011))
+                if (verdict == null) verdict = End.WeReset(WsCloseCode.InternalError)
             })
             if (aborted) return abort()
             if (!drain(room)) return deadlines(next)
@@ -703,11 +709,11 @@ internal class WsCarrier<C>(
     private fun deadlines(next: Next): Next {
         if (abortOwed) return Next.abort(ABORT)
         if (now.raw >= pingAt) {
-            if (verdict == null) verdict = End.Failed.Bound.Deadline(WsFrames.Pong)
+            if (verdict == null) verdict = End.Lost(LossKind.KeepAliveUnanswered)
             return abort()
         }
         if (now.raw >= closeAt) {
-            if (verdict == null && inbound != IN_CLOSED) verdict = End.Failed.Bound.Deadline(WsFrames.Close)
+            if (verdict == null && inbound != IN_CLOSED) verdict = End.Lost(WsLoss.CloseTimedOut)
             return abort()
         }
         return earliest(earliest(next, pingAt), closeAt)
@@ -718,7 +724,7 @@ internal class WsCarrier<C>(
         return Next.abort(ABORT)
     }
 
-    private fun abort(end: End<C>): Next {
+    private fun abort(end: Failure): Next {
         if (verdict == null) verdict = end
         return abort()
     }
@@ -802,7 +808,7 @@ internal class WsCarrier<C>(
             val zBefore = zz.writeAt
             if (!d.deflate(src, zz, flush = fin)) {
                 abortOwed = true
-                if (verdict == null) verdict = End.Failed.Bound.Overrun(Limit.QueuedSendBytes, maxQueuedSendBytes)
+                if (verdict == null) verdict = End.Overrun(Limit.QueuedSendBytes, maxQueuedSendBytes)
                 return
             }
             if (fin) {
@@ -938,7 +944,7 @@ internal class WsCarrier<C>(
 
     // ── the end ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-    private fun finish(linkEnd: End<*>) {
+    private fun finish(linkEnd: Failure) {
         if (delivered) return
         delivered = true
         val end = verdict ?: endFor(linkEnd)
@@ -951,33 +957,28 @@ internal class WsCarrier<C>(
         above.onEnd(end, now)
     }
 
-    private fun endFor(linkEnd: End<*>): End<C> {
+    private fun endFor(linkEnd: Failure): Failure {
         if (phase != P_OPEN) return refusedEnd(handshakeEnd ?: linkEnd)
         val sent = stage(output) == SENT || stage(output) == FINISHED
         if (inbound == IN_CLOSED && by(output) != BY_US) return peerEnd()
-        if (sent && by(output) == BY_US) return if (closeCode == 1000) End.ByUs.Finished else End.ByUs.Reset(codes.of(closeCode))
+        if (sent && by(output) == BY_US) return End.WeClosed(codes.decode(closeCode.toLong()))
         if (inbound == IN_CLOSED) return peerEnd()
         return when (linkEnd) {
-            is End.Failed.Link -> linkEnd
-            is End.Failed.Bound -> linkEnd
-            End.ByUs.Finished -> End.ByUs.Finished
-            is End.ByUs.Reset<*> -> End.ByUs.Reset(codes.of(1006))
-            is End.ByPeer<*> ->
+            is End.Lost, is End.Overrun -> linkEnd
+            End.WeFinished -> End.WeFinished
+            is End.WeClosed, is End.WeReset -> End.WeReset(WsCloseCode.Abnormal)
+            is End.ByPeer ->
                 if (rx == RX_PAYLOAD) {
-                    End.Failed.Protocol.Truncated(WsFrames.Data, frameLength, frameLength - frameLeft)
+                    End.Truncated(WsFrames.Data, frameLength, frameLength - frameLeft)
                 } else {
-                    End.ByPeer.Reset(codes.of(1006), PeerReason.None)
+                    End.PeerReset(WsCloseCode.Abnormal)
                 }
-            is End.Failed.Protocol<*> -> End.Failed.Link.Lost(HandshakeEnded(linkEnd))
+            is End.Violated, is End.Truncated -> End.Lost(WsLoss.HandshakeEnded)
+            else -> linkEnd
         }
     }
 
-    private fun peerEnd(): End<C> =
-        if (peerCode == 1000 || peerCode == 1001 || peerCode == 1005) {
-            End.ByPeer.Finished(codes.of(peerCode), peerReason, Fields.Empty)
-        } else {
-            End.ByPeer.Reset(codes.of(peerCode), peerReason)
-        }
+    private fun peerEnd(): End = End.PeerClosed(codes.decode(peerCode.toLong()), peerReason)
 
     // ── inlets lent to the machine above ────────────────────────────────────────────────────────────────────────
 
@@ -995,6 +996,11 @@ internal class WsCarrier<C>(
         override val bytes: ReadBuffer get() = lower.bytes
 
         override fun keep(length: Int): Kept = lower.keep(length)
+
+        override fun keep(
+            length: Int,
+            credit: Credit,
+        ): Kept = lower.keep(length, credit)
     }
 
     /** The carrier's own unread bytes; a keep copies into a recycled buffer. */
@@ -1010,6 +1016,12 @@ internal class WsCarrier<C>(
                 b.position(at + length)
                 return kept
             }
+
+            // The carrier holds no wake for its lane, so it cannot hand a credit back when a copy is released.
+            override fun keep(
+                length: Int,
+                credit: Credit,
+            ): Kept = throw CreditNotOffered(length)
         }
 
     private companion object {
@@ -1058,7 +1070,7 @@ internal class WsCarrier<C>(
         const val FRAME_SLOTS = 64
         const val INITIAL_BYTES = 16 * 1024
         const val NEVER = Long.MAX_VALUE
-        val ABORT = ResetCode(0)
+        val ABORT: EndCode = EndCode.None
 
         /** `00 00 FF FF`, read-only and shared. */
         val TAIL: PlatformBuffer =
@@ -1077,13 +1089,18 @@ private object NoBytes : Inlet {
     override val bytes: ReadBuffer get() = ReadBuffer.EMPTY_BUFFER
 
     override fun keep(length: Int): Kept = throw KeptPastOffered(length, 0)
+
+    override fun keep(
+        length: Int,
+        credit: Credit,
+    ): Kept = throw KeptPastOffered(length, 0)
 }
 
-/** The upgrade ended without a 101 or a refusal: [end] is how the HTTP/1.1 exchange ended. */
-public class HandshakeEnded(
-    public val end: End<*>,
-) : EndDetail {
-    override fun toString(): String = "HandshakeEnded($end)"
+/** A machine asked a WebSocket carrier to keep [length] bytes with a credit, over bytes the carrier itself holds. */
+public class CreditNotOffered(
+    public val length: Int,
+) : UnsupportedOperationException() {
+    override fun toString(): String = "CreditNotOffered(length=$length)"
 }
 
 /** A machine kept [length] bytes of an offer that had [unread]. A bug in that machine. */

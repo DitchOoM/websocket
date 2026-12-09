@@ -3,19 +3,22 @@ package com.ditchoom.websocket.carrier
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.outcome.CodeDecoder
+import com.ditchoom.outcome.End
+import com.ditchoom.outcome.Failure
+import com.ditchoom.outcome.Outcome
+import com.ditchoom.outcome.WireCode
 import com.ditchoom.sansio.Carrier
 import com.ditchoom.sansio.Clock
 import com.ditchoom.sansio.Driven
-import com.ditchoom.sansio.End
-import com.ditchoom.sansio.EndDetail
-import com.ditchoom.sansio.FailureKind
 import com.ditchoom.sansio.Limits
+import com.ditchoom.sansio.Nanos
+import com.ditchoom.sansio.Redial
 import com.ditchoom.sansio.Transport
 import com.ditchoom.sansio.call.ReceiveStream
-import com.ditchoom.sansio.call.Received
-import com.ditchoom.sansio.call.Sent
 import com.ditchoom.sansio.call.StreamState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.random.Random
 
@@ -24,57 +27,57 @@ import kotlin.random.Random
  * at a time is received ([receiveEach] / [receive]); any number of senders may [send] at once.
  *
  * ```
- * WebSocket.connect(ClientSocket.transport(443, "echo.example.com", TransportConfig.tlsDefault()), WsRequest("echo.example.com", "/")) { ws ->
+ * WebSocket.connect(ClientSocket.transport(80, "echo.example.com", TransportConfig()), WsRequest("echo.example.com", "/")) { ws ->
  *     ws.send("hello")
- *     when (val r = ws.receive { it.text() }) {
- *         is Received.Value -> println(r.value)
- *         is Received.Ended -> println("ended: ${r.end}")
- *     }
+ *     ws.receive { it.text() }.fold({ println(it) }, { println("ended: $it") })
  * }
  * ```
  *
  * The carrier underneath is the same one any protocol stacks on ([over]): MQTT over WebSocket runs the MQTT machine on
  * `WebSocket.over(socket, request)`, with no client of its own.
  */
-public class WebSocket<C> internal constructor(
-    private val client: WsClient<C>,
-) : ReceiveStream<WsMessage, C> {
-    override suspend fun receiveEach(each: suspend (WsMessage) -> Unit): End<C> = client.inbox.receiveEach(each)
+public class WebSocket internal constructor(
+    private val client: WsClient,
+) : ReceiveStream<WsMessage> {
+    override suspend fun receiveEach(each: FlowCollector<WsMessage>): End = client.inbox.receiveEach(each)
 
-    override suspend fun <R> receive(block: suspend (WsMessage) -> R): Received<R, C> = client.inbox.receive(block)
+    override suspend fun <R> receive(block: suspend (WsMessage) -> R): Outcome<R> = client.inbox.receive(block)
 
-    override val state: StateFlow<StreamState<C>> get() = client.inbox.state
+    override val state: StateFlow<StreamState> get() = client.inbox.state
 
-    /** Sends [text] as one text message. [Sent.Taken] once the carrier holds it (not once it is on the wire). */
-    public suspend fun send(text: String): Sent<C> = client.send(text)
+    /** What the connection's machinery threw when it ended [WsLoss.Crashed]; null otherwise. */
+    public val crash: Throwable? get() = client.crash.load()
+
+    /** Sends [text] as one text message. Ok once the carrier holds it (not once it is on the wire). */
+    public suspend fun send(text: String): Outcome<Unit> = client.send(text)
 
     /** Sends [bytes] (position to limit) as one message of [kind]; the bytes are copied before this returns. */
     public suspend fun send(
         bytes: ReadBuffer,
         kind: WsKind,
-    ): Sent<C> = client.send(bytes, kind)
+    ): Outcome<Unit> = client.send(bytes, kind)
 
     /**
-     * Closes in order with [code] and [reason] (UTF-8, cut to 123 bytes) and waits for the end: `End.ByUs.Finished` for
-     * 1000 once the server answered, otherwise how the link ended.
+     * Closes in order with [code] and [reason] (UTF-8, cut to 123 bytes) and waits for the end: [End.WeClosed] once the
+     * server answered, otherwise how the link ended.
      *
      * @throws UnsendableCloseCode when [code] may not travel in a close frame.
      */
     public suspend fun close(
-        code: C,
+        code: WireCode,
         reason: String,
-    ): End<C> = client.close(code, reason)
+    ): End = client.close(code, reason)
 
     override fun toString(): String = "WebSocket(${client.inbox.state.value})"
 
     public companion object {
         /** The carrier for [request]: standard close codes, [Limits.Default]. */
-        public fun carrier(request: WsRequest): Carrier = carrier(request, WsCodes.Standard, Limits.Default)
+        public fun carrier(request: WsRequest): Carrier = carrier(request, WsCloseCode.Decoder, Limits.Default)
 
-        /** The carrier for [request]: ends in [codes]; message and send bounds from [limits]. */
-        public fun <C> carrier(
+        /** The carrier for [request]: a peer's close code decoded by [codes]; message and send bounds from [limits]. */
+        public fun carrier(
             request: WsRequest,
-            codes: WsCodes<C>,
+            codes: CodeDecoder,
             limits: Limits,
         ): Carrier =
             Carrier { above ->
@@ -108,16 +111,16 @@ public class WebSocket<C> internal constructor(
         public suspend fun <R> connect(
             below: Transport,
             request: WsRequest,
-            block: suspend CoroutineScope.(WebSocket<WsCloseCode>) -> R,
-        ): R = connect(below, request, WsCodes.Standard, Limits.Default, block)
+            block: suspend CoroutineScope.(WebSocket) -> R,
+        ): R = connect(below, request, WsCloseCode.Decoder, Limits.Default, block)
 
         /** As the other [connect], with the application's close codes [codes] and its [limits]. */
-        public suspend fun <C, R> connect(
+        public suspend fun <R> connect(
             below: Transport,
             request: WsRequest,
-            codes: WsCodes<C>,
+            codes: CodeDecoder,
             limits: Limits,
-            block: suspend CoroutineScope.(WebSocket<C>) -> R,
+            block: suspend CoroutineScope.(WebSocket) -> R,
         ): R = WsClient(below, request, codes, limits).use(block)
     }
 }
@@ -138,22 +141,15 @@ private class Stacked(
     private val below: Transport,
     private val carrier: Carrier,
 ) : Transport {
-    override suspend fun run(session: Driven): End<*> = below.run(session.under(carrier))
+    override suspend fun run(session: Driven): Failure = below.run(session.under(carrier))
 
     override val clock: Clock get() = below.clock
 
+    // The rung below knows its network and its pace: a WebSocket stacked on it redials as it does.
+    override suspend fun idle(
+        until: Nanos,
+        redial: Redial,
+    ) = below.idle(until, redial)
+
     override fun toString(): String = "WebSocket.over($below)"
-}
-
-/** WebSocket's own failure kinds (prefix `WS`). */
-public object WsFailureKinds {
-    /** The connection's machinery threw: a bug, ended typed instead of hanging (B2). */
-    public val Crashed: FailureKind = FailureKind(0x5753_0001)
-}
-
-/** What was thrown: the detail of an end [WsFailureKinds.Crashed]. */
-public class Thrown(
-    public val cause: Throwable,
-) : EndDetail {
-    override fun toString(): String = "Thrown($cause)"
 }

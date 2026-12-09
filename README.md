@@ -118,17 +118,17 @@ Decode runs *after* fragment reassembly, and the wire buffer is freed before you
 
 ## WebSocket as a transport rung
 
-`connectWebSocket` *takes* a `ByteStream` and gives you WebSocket messages. `WebSocketTransport` is the inverse: it **is** a [`socket`](https://github.com/DitchOoM/socket) `Transport` that *returns* a `ByteStream` whose bytes ride binary WebSocket frames — so WebSocket can be the always-reachable floor of a fallback chain (QUIC → WebTransport → TCP → **WebSocket**) when hostile middleboxes block everything but `:443`.
+`connectWebSocket` *takes* a `ByteStream` and gives you WebSocket messages. `WebSocketTransport` is the inverse: it **is** a `StreamConnector` (this module's one-method connector, like `TcpStreams`) that *returns* a `ByteStream` whose bytes ride binary WebSocket frames — so WebSocket can be the always-reachable floor when hostile middleboxes block everything but `:443`.
 
 ```kotlin
 import com.ditchoom.websocket.tcp.WebSocketTransport
 
 val transport = WebSocketTransport(
     websocketEndpoint = "/tunnel",
-    underlying = TcpTransport(),      // the WS handshake rides this transport
+    underlying = TcpStreams,          // the WS handshake rides this transport
 )
 
-// Slots into any socket API that takes a Transport (e.g. a FallbackTransport chain):
+// Wherever a StreamConnector is taken (socket 5.0 has no FallbackTransport chain; try routes in order yourself):
 val stream: ByteStream = transport.connect(host, port, config)
 stream.write(payload)                 // one binary WebSocket frame per write
 ```

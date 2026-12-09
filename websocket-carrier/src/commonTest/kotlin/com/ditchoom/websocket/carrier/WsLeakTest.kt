@@ -4,7 +4,7 @@ import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.managed
-import com.ditchoom.sansio.End
+import com.ditchoom.outcome.Failure
 import com.ditchoom.sansio.Inlet
 import com.ditchoom.sansio.Kept
 import com.ditchoom.sansio.Limits
@@ -54,7 +54,7 @@ private class CountingFactory : BufferFactory {
 /** Keeps every message past its call and holds the slices for the test to release. */
 private class Keeper : Machine {
     val kept = mutableListOf<Kept>()
-    var ended: End<*>? = null
+    var ended: Failure? = null
 
     override fun onBytes(
         input: Inlet,
@@ -71,7 +71,7 @@ private class Keeper : Machine {
     ): Next = Next.Idle
 
     override fun onEnd(
-        end: End<*>,
+        end: Failure,
         now: Nanos,
     ) {
         ended = end
@@ -94,7 +94,7 @@ class WsLeakTest {
                 WsCarrier(
                     keeper,
                     request,
-                    WsCodes.Standard,
+                    WsCloseCode.Decoder,
                     Limits.Default.maxMessageBytes,
                     1L shl 24,
                     factory,

@@ -4,7 +4,7 @@ import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.managed
-import com.ditchoom.sansio.End
+import com.ditchoom.outcome.Failure
 import com.ditchoom.sansio.Inlet
 import com.ditchoom.sansio.Limits
 import com.ditchoom.sansio.Machine
@@ -20,7 +20,7 @@ import kotlin.random.Random
 internal class Recorder : Machine {
     val messages = mutableListOf<Pair<WsKind, String>>()
     val messageBytes = mutableListOf<ByteArray>()
-    var ends = mutableListOf<End<*>>()
+    var ends = mutableListOf<Failure>()
     var finishedSeen = false
     val sends = ArrayDeque<Pair<ByteArray, Mark>>()
     var finishOnFlush = false
@@ -62,7 +62,7 @@ internal class Recorder : Machine {
     }
 
     override fun onEnd(
-        end: End<*>,
+        end: Failure,
         now: Nanos,
     ) {
         ends += end
@@ -159,7 +159,7 @@ internal class Rig(
         WsCarrier(
             above,
             request,
-            WsCodes.Standard,
+            WsCloseCode.Decoder,
             maxMessageBytes,
             Limits.Default.maxQueuedSendBytes,
             BufferFactory.managed(),

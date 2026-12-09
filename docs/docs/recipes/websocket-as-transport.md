@@ -26,7 +26,7 @@ val transport = WebSocketTransport(
     protocols = emptyList(),
     requestCompression = false,
     compressionOptions = CompressionOptions(),
-    underlying = TcpTransport(),      // the WS handshake rides this transport; TLS follows config.tls
+    underlying = TcpStreams,          // the WS handshake rides this transport; TLS follows config.tls
 )
 
 // A Transport exposes exactly one method:
@@ -52,23 +52,17 @@ stream.write(requestBytes)
 val response = stream.read()          // ReadResult.Data / ReadResult.End
 ```
 
-## In a fallback chain
+## Where it plugs in
 
-Because it implements the same `Transport` interface as `TcpTransport` (and the QUIC/WebTransport
-rungs), `WebSocketTransport` drops into a `socket` `FallbackTransport` as the last resort:
+`WebSocketTransport` is a `StreamConnector` (this module's one-method interface, the same shape `TcpStreams` has), so
+it stacks on any other connector. socket 5.0 removed its 4.x `FallbackTransport` chain; to try several routes, call the
+connectors in order yourself:
 
 ```kotlin
-// Sketch — see the socket docs for the exact FallbackTransport API.
-val transport = FallbackTransport(
-    QuicTransport(),
-    WebTransportTransport(),
-    TcpTransport(),
-    WebSocketTransport(websocketEndpoint = "/tunnel"),   // universal floor
-)
-val stream = transport.connect(host, 443, config)
+val stream = runCatching { quicConnector.connect(host, 443, config) }
+    .getOrElse { WebSocketTransport(websocketEndpoint = "/tunnel").connect(host, 443, config) }   // universal floor
 ```
 
 Anything that speaks to a `ByteStream` — an MQTT client, a custom RPC framing, a database protocol —
-now runs unchanged over whichever rung connects. See the
-[socket documentation](https://ditchoom.github.io/socket/) for building fallback chains, and
+now runs unchanged over whichever connector answers. See
 [MQTT over WebSocket](../guides/mqtt-over-websocket.md) for a concrete consumer.

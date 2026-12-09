@@ -21,7 +21,7 @@ import com.ditchoom.websocket.tcp.WebSocketTransport
 val transport = WebSocketTransport(
     websocketEndpoint = "/mqtt",
     protocols = listOf("mqtt"),         // Sec-WebSocket-Protocol
-    underlying = TcpTransport(),         // TLS follows config.tls
+    underlying = TcpStreams,             // TLS follows config.tls
 )
 
 // Hand `transport` to a socket-based client (e.g. com.ditchoom:mqtt-client).

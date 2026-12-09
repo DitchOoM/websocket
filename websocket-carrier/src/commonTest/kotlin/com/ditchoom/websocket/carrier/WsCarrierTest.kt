@@ -2,10 +2,12 @@ package com.ditchoom.websocket.carrier
 
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.managed
-import com.ditchoom.sansio.End
-import com.ditchoom.sansio.Limit
+import com.ditchoom.outcome.End
+import com.ditchoom.outcome.Failure
+import com.ditchoom.outcome.Limit
+import com.ditchoom.outcome.LossKind
+import com.ditchoom.outcome.PeerReason
 import com.ditchoom.sansio.Mark
-import com.ditchoom.sansio.PeerReason
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -104,7 +106,7 @@ class WsCarrierTest {
                 }
 
                 override fun onEnd(
-                    end: End<*>,
+                    end: Failure,
                     now: com.ditchoom.sansio.Nanos,
                 ) = rig.above.onEnd(end, now)
             }
@@ -151,19 +153,19 @@ class WsCarrierTest {
         assertTrue(rig.above.finishedSeen)
         rig.h.finish()
         val end = rig.above.ends.single()
-        assertTrue(end is End.ByPeer.Finished<*>, "$end")
+        assertTrue(end is End.PeerClosed, "$end")
         assertEquals(WsCloseCode.Normal, end.code)
         val reason = end.reason
         assertTrue(reason is PeerReason.Text, "$reason")
     }
 
     @Test
-    fun peerCloseWithAnErrorCodeEndsReset() {
+    fun peerCloseWithAnErrorCodeEndsClosedWithThatCode() {
         val rig = Rig().open()
         rig.feed(serverFrame(8, closePayload(1011)))
         rig.h.finish()
         val end = rig.above.ends.single()
-        assertTrue(end is End.ByPeer.Reset<*>, "$end")
+        assertTrue(end is End.PeerClosed, "$end")
         assertEquals(WsCloseCode.InternalError, end.code)
     }
 
@@ -178,7 +180,9 @@ class WsCarrierTest {
         assertTrue(rig.above.ends.isEmpty())
         rig.feed(serverFrame(8, closePayload(1000)))
         rig.h.finish()
-        assertEquals(End.ByUs.Finished, rig.above.ends.single())
+        val end = rig.above.ends.single()
+        assertTrue(end is End.WeClosed, "$end")
+        assertEquals(WsCloseCode.Normal, end.code)
     }
 
     @Test
@@ -189,8 +193,8 @@ class WsCarrierTest {
         rig.frames()
         rig.h.advance(rig.request.closeWithin.inWholeNanoseconds + 1)
         val end = rig.above.ends.single()
-        assertTrue(end is End.Failed.Bound.Deadline, "$end")
-        assertEquals<Any>(WsFrames.Close, end.which)
+        assertTrue(end is End.Lost, "$end")
+        assertEquals(WsLoss.CloseTimedOut, end.why)
     }
 
     @Test
@@ -203,8 +207,9 @@ class WsCarrierTest {
         rig.feed(serverFrame(8, closePayload(1000)))
         rig.h.finish()
         val end = rig.above.ends.single()
-        assertTrue(end is End.Failed.Protocol.Violation<*>, "$end")
-        assertEquals(WsViolation.InvalidUtf8, end.detail)
+        assertTrue(end is End.Violated, "$end")
+        assertEquals<Any>(WsViolation.InvalidUtf8, end)
+        assertEquals(WsCloseCode.InvalidPayload, end.code)
     }
 
     @Test
@@ -214,8 +219,9 @@ class WsCarrierTest {
         assertContentEquals(closePayload(1002), rig.frames().single().payload)
         rig.h.lose()
         val end = rig.above.ends.single()
-        assertTrue(end is End.Failed.Protocol.Violation<*>, "$end")
-        assertEquals(WsViolation.MaskedFrame, end.detail)
+        assertTrue(end is End.Violated, "$end")
+        assertEquals<Any>(WsViolation.MaskedFrame, end)
+        assertEquals(WsCloseCode.ProtocolError, end.code)
     }
 
     @Test
@@ -224,7 +230,7 @@ class WsCarrierTest {
         rig.feed(serverFrame(2, ByteArray(100)).copyOf(50))
         rig.h.finish()
         val end = rig.above.ends.single()
-        assertTrue(end is End.Failed.Protocol.Truncated, "$end")
+        assertTrue(end is End.Truncated, "$end")
     }
 
     @Test
@@ -232,7 +238,7 @@ class WsCarrierTest {
         val rig = Rig().open()
         rig.h.finish()
         val end = rig.above.ends.single()
-        assertTrue(end is End.ByPeer.Reset<*>, "$end")
+        assertTrue(end is End.PeerReset, "$end")
         assertEquals(WsCloseCode.Abnormal, end.code)
     }
 
@@ -244,8 +250,8 @@ class WsCarrierTest {
         assertContentEquals(closePayload(1009), rig.frames().single().payload)
         rig.h.lose()
         val end = rig.above.ends.single()
-        assertTrue(end is End.Failed.Bound.Overrun, "$end")
-        assertEquals<Any>(Limit.MessageBytes, end.which)
+        assertTrue(end is End.Overrun, "$end")
+        assertEquals(Limit.MessageBytes, end.which)
     }
 
     @Test
@@ -255,10 +261,8 @@ class WsCarrierTest {
         rig.h.feed("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
         rig.h.room(1024)
         val end = rig.above.ends.singleOrNull() ?: fail("no end: ${rig.carrier}")
-        assertTrue(end is End.Failed.Link.Refused, "$end")
-        val detail = end.detail
-        assertTrue(detail is WsRefusal.Status, "$detail")
-        assertEquals(403, detail.status.code)
+        assertTrue(end is WsRefusal.Status, "$end")
+        assertEquals(403, end.status.code)
     }
 
     @Test
@@ -268,8 +272,8 @@ class WsCarrierTest {
         rig.h.feed(rig.response(req, accept = "AAAAAAAAAAAAAAAAAAAAAAAAAAA="))
         rig.h.room(1024)
         val end = rig.above.ends.single()
-        assertTrue(end is End.Failed.Link.Refused, "$end")
-        assertEquals(HandshakeFault.Accept, (end.detail as WsRefusal.Invalid).fault)
+        assertTrue(end is WsRefusal.Invalid, "$end")
+        assertEquals(HandshakeFault.Accept, end.fault)
     }
 
     @Test
@@ -278,8 +282,8 @@ class WsCarrierTest {
         rig.requestText()
         rig.h.advance(rig.request.handshakeWithin.inWholeNanoseconds + 1)
         val end = rig.above.ends.single()
-        assertTrue(end is End.Failed.Bound.Deadline, "$end")
-        assertEquals<Any>(WsFrames.Handshake, end.which)
+        assertTrue(end is End.Lost, "$end")
+        assertEquals(WsLoss.HandshakeTimedOut, end.why)
     }
 
     @Test
@@ -299,8 +303,8 @@ class WsCarrierTest {
         rig.frames()
         rig.h.advance(rig.request.probeWithin.inWholeNanoseconds + 1)
         val end = rig.above.ends.single()
-        assertTrue(end is End.Failed.Bound.Deadline, "$end")
-        assertEquals<Any>(WsFrames.Pong, end.which)
+        assertTrue(end is End.Lost, "$end")
+        assertEquals(LossKind.KeepAliveUnanswered, end.why)
     }
 }
 
@@ -312,7 +316,7 @@ internal class LinkRig(
         WsCarrier(
             above,
             WsRequest("example.com", "/"),
-            WsCodes.Standard,
+            WsCloseCode.Decoder,
             com.ditchoom.sansio.Limits.Default.maxMessageBytes,
             com.ditchoom.sansio.Limits.Default.maxQueuedSendBytes,
             BufferFactory.managed(),

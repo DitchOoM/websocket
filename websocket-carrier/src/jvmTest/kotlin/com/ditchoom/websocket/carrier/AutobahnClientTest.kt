@@ -1,11 +1,10 @@
 package com.ditchoom.websocket.carrier
 
 import com.ditchoom.sansio.Limits
-import com.ditchoom.sansio.call.Received
 import com.ditchoom.socket.ClientSocket
 import com.ditchoom.socket.IoTuning
 import com.ditchoom.socket.TransportConfig
-import com.ditchoom.socket.sansio.transport
+import com.ditchoom.socket.transport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,10 +40,7 @@ class AutobahnClientTest {
         runBlocking(Dispatchers.Default) {
             val count =
                 WebSocket.connect(transport, request("/getCaseCount")) { ws ->
-                    when (val r = ws.receive { it.text() }) {
-                        is Received.Value -> r.value.trim().toInt()
-                        is Received.Ended -> error("no case count: ${r.end}")
-                    }
+                    ws.receive { it.text() }.fold({ it.trim().toInt() }, { error("no case count: $it") })
                 }
             val range =
                 System.getenv("AUTOBAHN_CASES")?.split('-')?.let { (a, b) -> a.toInt()..b.toInt() } ?: 1..count
@@ -56,7 +52,7 @@ class AutobahnClientTest {
                         WebSocket.connect(
                             transport,
                             request("/runCase?case=$case&agent=$agent").withCompression(compression),
-                            WsCodes.Standard,
+                            WsCloseCode.Decoder,
                             Limits.Default,
                         ) { ws -> ws.receiveEach { m -> ws.send(m.bytes, m.kind) } }
                     }

@@ -3,7 +3,7 @@ package com.ditchoom.websocket.carrier
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.managed
-import com.ditchoom.sansio.End
+import com.ditchoom.outcome.Failure
 import com.ditchoom.sansio.Inlet
 import com.ditchoom.sansio.Limits
 import com.ditchoom.sansio.Machine
@@ -59,7 +59,7 @@ class WsAllocationGateTest {
         }
 
         override fun onEnd(
-            end: End<*>,
+            end: Failure,
             now: Nanos,
         ) = Unit
     }
@@ -78,7 +78,7 @@ class WsAllocationGateTest {
         val quiet = Quiet(reply)
         val request = WsRequest("example.com", "/").withCompression(compression)
         val carrier =
-            WsCarrier(quiet, request, WsCodes.Standard, Limits.Default.maxMessageBytes, 1L shl 24, BufferFactory.managed(), Random(1))
+            WsCarrier(quiet, request, WsCloseCode.Decoder, Limits.Default.maxMessageBytes, 1L shl 24, BufferFactory.managed(), Random(1))
         val h = MachineHarness(carrier, VirtualClock(), 1 shl 20, 1 shl 20)
         h.room(1 shl 20)
         h.feed(switching(h.written(), extensions))

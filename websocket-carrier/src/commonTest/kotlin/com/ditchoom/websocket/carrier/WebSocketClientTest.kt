@@ -1,11 +1,11 @@
 package com.ditchoom.websocket.carrier
 
+import com.ditchoom.outcome.End
+import com.ditchoom.outcome.Failure
+import com.ditchoom.outcome.Outcome
 import com.ditchoom.sansio.Clock
 import com.ditchoom.sansio.Driven
-import com.ditchoom.sansio.End
 import com.ditchoom.sansio.Transport
-import com.ditchoom.sansio.call.Received
-import com.ditchoom.sansio.call.Sent
 import com.ditchoom.sansio.testkit.VirtualClock
 import com.ditchoom.sansio.testkit.VirtualTransport
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,7 +27,7 @@ class WebSocketClientTest {
     private class Throwing(
         override val clock: Clock,
     ) : Transport {
-        override suspend fun run(session: Driven): End<*> = throw IllegalStateException("read loop died")
+        override suspend fun run(session: Driven): Failure = throw IllegalStateException("read loop died")
     }
 
     /** B2: the old client's receive() hung forever after its read loop failed. Here it ends, typed. */
@@ -42,11 +42,10 @@ class WebSocketClientTest {
                     r to s
                 }
             val (received, sent) = result
-            assertIs<Received.Ended<WsCloseCode>>(received)
-            val end = received.end
-            assertIs<End.Failed.Link.Other>(end, "$end")
-            assertEquals(WsFailureKinds.Crashed, end.kind)
-            assertIs<Sent.NotSent<WsCloseCode>>(sent, "$sent")
+            val end = received.fold({ error("received $it") }, { it })
+            assertIs<End.Lost>(end, "$end")
+            assertEquals(WsLoss.Crashed, end.why)
+            assertTrue(sent.fold({ false }, { true }), "$sent")
         }
 
     @Test
@@ -57,9 +56,9 @@ class WebSocketClientTest {
             val run =
                 async {
                     WebSocket.connect(transport, request) { ws ->
-                        assertEquals(Sent.Taken, ws.send("hello"))
+                        assertEquals(Outcome.Ok, ws.send("hello"))
                         val echoed = ws.receive { it.text() }
-                        val text = (echoed as Received.Value).value
+                        val text = echoed.fold({ it }, { error("ended: $it") })
                         text to ws.close(WsCloseCode.Normal, "done")
                     }
                 }
@@ -79,6 +78,7 @@ class WebSocketClientTest {
             h.finish()
             val (text, end) = run.await()
             assertEquals("hello", text)
-            assertEquals(End.ByUs.Finished, end)
+            assertIs<End.WeClosed>(end, "$end")
+            assertEquals(WsCloseCode.Normal, end.code)
         }
 }

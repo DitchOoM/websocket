@@ -2,8 +2,8 @@ package com.ditchoom.websocket.carrier
 
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.managed
-import com.ditchoom.sansio.End
-import com.ditchoom.sansio.Limit
+import com.ditchoom.outcome.End
+import com.ditchoom.outcome.Limit
 import com.ditchoom.sansio.Mark
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -100,8 +100,9 @@ class WsDeflateTest {
         assertContentEquals(closePayload(1007), rig.frames().single().payload)
         rig.h.lose()
         val end = rig.above.ends.single()
-        assertTrue(end is End.Failed.Protocol.Violation<*>, "$end")
-        assertEquals(WsViolation.InflateFailed, end.detail)
+        assertTrue(end is End.Violated, "$end")
+        assertEquals<Any>(WsViolation.InflateFailed, end)
+        assertEquals(WsCloseCode.InvalidPayload, end.code)
     }
 
     @Test
@@ -114,8 +115,8 @@ class WsDeflateTest {
         assertContentEquals(closePayload(1009), rig.frames().single().payload)
         rig.h.lose()
         val end = rig.above.ends.single()
-        assertTrue(end is End.Failed.Bound.Overrun, "$end")
-        assertEquals<Any>(Limit.MessageBytes, end.which)
+        assertTrue(end is End.Overrun, "$end")
+        assertEquals(Limit.MessageBytes, end.which)
     }
 
     @Test

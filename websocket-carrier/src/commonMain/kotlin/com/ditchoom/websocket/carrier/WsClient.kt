@@ -3,7 +3,14 @@ package com.ditchoom.websocket.carrier
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.managed
-import com.ditchoom.sansio.End
+import com.ditchoom.outcome.Busy
+import com.ditchoom.outcome.BusyKind
+import com.ditchoom.outcome.CodeDecoder
+import com.ditchoom.outcome.End
+import com.ditchoom.outcome.EndCode
+import com.ditchoom.outcome.Failure
+import com.ditchoom.outcome.Outcome
+import com.ditchoom.outcome.WireCode
 import com.ditchoom.sansio.Inlet
 import com.ditchoom.sansio.Kept
 import com.ditchoom.sansio.Limits
@@ -14,23 +21,22 @@ import com.ditchoom.sansio.Mark
 import com.ditchoom.sansio.Nanos
 import com.ditchoom.sansio.Next
 import com.ditchoom.sansio.Op
-import com.ditchoom.sansio.Outcome
+import com.ditchoom.sansio.OpResult
 import com.ditchoom.sansio.Outlet
 import com.ditchoom.sansio.Put
 import com.ditchoom.sansio.Reconnect
-import com.ditchoom.sansio.ResetCode
 import com.ditchoom.sansio.Seq
 import com.ditchoom.sansio.Session
 import com.ditchoom.sansio.Transport
 import com.ditchoom.sansio.Want
-import com.ditchoom.sansio.call.Received
-import com.ditchoom.sansio.call.Sent
+import com.ditchoom.sansio.asEnd
 import com.ditchoom.sansio.call.StreamState
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,34 +52,38 @@ import kotlin.coroutines.resume
  * The app-facing client: a [Session] whose machine hands whole messages up and links sends down, run on the carrier
  * stacked over the caller's transport. No reconnect: one connection, one end.
  */
-internal class WsClient<C>(
+internal class WsClient(
     private val below: Transport,
     private val request: WsRequest,
-    private val codes: WsCodes<C>,
+    private val codes: CodeDecoder,
     limits: Limits,
-) : MachineFactory<C> {
-    val inbox = Inbox<C>(limits.maxHeldMessages)
-    private val session: Session<C> = Session(this, limits, Reconnect.Never)
+) : MachineFactory {
+    val inbox = Inbox(limits.maxHeldMessages)
+
+    /** What the connection's machinery threw, when it ended [WsLoss.Crashed]. */
+    val crash = AtomicReference<Throwable?>(null)
+    private val session: Session = Session(this, limits, Reconnect.Never)
     private val ws = WebSocket(this)
 
     /** Sends recorded on the lane, taken by the machine's flush in order. Lane only. */
-    private val owed = ArrayDeque<SendOp<C>>()
+    private val owed = ArrayDeque<SendOp>()
     private var closeOwed = false
     private var closeRaw = 1000
     private var closeReason = ""
     private var current: Top? = null
 
-    suspend fun <R> use(block: suspend CoroutineScope.(WebSocket<C>) -> R): R =
+    suspend fun <R> use(block: suspend CoroutineScope.(WebSocket) -> R): R =
         coroutineScope {
             val runner =
                 launch {
                     try {
-                        inbox.end(session.runOn(WebSocket.over(below, WebSocket.carrier(request, codes, session.limits))).last)
+                        inbox.end(session.runOn(WebSocket.over(below, WebSocket.carrier(request, codes, session.limits))).last.asEnd())
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
                         // A bug below or in a machine: the connection ends typed, no receiver or sender waits forever.
-                        inbox.end(End.Failed.Link.Other(WsFailureKinds.Crashed, Thrown(e)))
+                        crash.store(e)
+                        inbox.end(End.Lost(WsLoss.Crashed))
                     }
                 }
             try {
@@ -84,7 +94,7 @@ internal class WsClient<C>(
                         closeAs(1000, "")
                         withTimeoutOrNull(request.closeWithin + request.closeWithin) { inbox.awaitEnd() }
                     }
-                    session.close(request.closeWithin, ResetCode(0))
+                    session.close(request.closeWithin, EndCode.None)
                     if (inbox.state.value is StreamState.Open) runner.cancel()
                     runner.join()
                     inbox.discardAll()
@@ -92,7 +102,7 @@ internal class WsClient<C>(
             }
         }
 
-    suspend fun send(text: String): Sent<C> {
+    suspend fun send(text: String): Outcome<Unit> {
         val body = BufferFactory.managed().allocate(text.length * 3)
         body.writeString(text)
         body.resetForRead()
@@ -102,16 +112,16 @@ internal class WsClient<C>(
     suspend fun send(
         bytes: ReadBuffer,
         kind: WsKind,
-    ): Sent<C> = submit(SendOp(this, kind, bytes))
+    ): Outcome<Unit> = submit(SendOp(this, kind, bytes))
 
-    private suspend fun submit(op: SendOp<C>): Sent<C> =
+    private suspend fun submit(op: SendOp): Outcome<Unit> =
         session.reserve(
             op,
-            full = { Sent.NotSent.Later(Busy) },
-            ended = { Sent.NotSent.Ended(it) },
+            full = { Outcome.failed(Busy(BusyKind.Queue)) },
+            ended = { Outcome.failed(it) },
             reserved = { seq ->
                 op.seq = seq
-                suspendCancellableCoroutine<Sent<C>> { c ->
+                suspendCancellableCoroutine<Outcome<Unit>> { c ->
                     op.waiter = c
                     session.submit(seq)
                     c.invokeOnCancellation { session.abandon(seq) }
@@ -120,10 +130,10 @@ internal class WsClient<C>(
         )
 
     suspend fun close(
-        code: C,
+        code: WireCode,
         reason: String,
-    ): End<C> {
-        val raw = codes.raw(code)
+    ): End {
+        val raw = code.wire.toInt()
         if (!isSendableCloseCode(raw)) throw UnsendableCloseCode(raw)
         closeAs(raw, reason)
         return inbox.awaitEnd()
@@ -140,16 +150,15 @@ internal class WsClient<C>(
     // ── MachineFactory ──────────────────────────────────────────────────────────────────────────────────────────
 
     override fun machine(
-        session: Session<C>,
-        link: LinkAttempt<C>,
+        session: Session,
+        link: LinkAttempt,
     ): Machine = Top(session).also { current = it }
 
-    @Suppress("UNCHECKED_CAST") // the carrier ends its machine in C; link and bound ends carry no code
-    override fun verdict(end: End<*>): End<C> = end as End<C>
+    override fun verdict(end: Failure): Failure = end
 
     // ── on the lane ─────────────────────────────────────────────────────────────────────────────────────────────
 
-    fun owe(op: SendOp<C>) {
+    fun owe(op: SendOp) {
         owed.addLast(op)
     }
 
@@ -165,7 +174,7 @@ internal class WsClient<C>(
 
     /** The machine of the one link: whole messages to the inbox, owed sends linked as messages. */
     private inner class Top(
-        private val session: Session<C>,
+        private val session: Session,
     ) : Machine {
         private var finished = false
         private var overflowed = false
@@ -192,7 +201,7 @@ internal class WsClient<C>(
             out: Outlet,
             now: Nanos,
         ): Next {
-            if (overflowed) return Next.abort(ResetCode(1008))
+            if (overflowed) return Next.abort(WsCloseCode.PolicyViolation)
             if (finished) return Next.Idle
             val ws = messages()
             while (owed.isNotEmpty()) {
@@ -200,7 +209,7 @@ internal class WsClient<C>(
                 ws.sending(op.kind)
                 if (out.link(op.body, Mark.EndOfMessage) == Put.Full) return Next.Idle
                 owed.removeFirst()
-                session.settle(op.seq, Outcome(0)).let { }
+                session.settle(op.seq, OpResult(0)).let { }
             }
             if (closeOwed) {
                 finished = true
@@ -211,54 +220,45 @@ internal class WsClient<C>(
         }
 
         override fun onEnd(
-            end: End<*>,
+            end: Failure,
             now: Nanos,
         ) {
-            @Suppress("UNCHECKED_CAST")
-            inbox.end(end as End<C>)
+            inbox.end(end.asEnd())
         }
     }
 }
 
 /** One send: recorded on the lane, linked by the next flush, settled once the carrier took it. */
-internal class SendOp<C>(
-    private val client: WsClient<C>,
+internal class SendOp(
+    private val client: WsClient,
     val kind: WsKind,
     val body: ReadBuffer,
 ) : Op() {
     var seq = Seq(-1)
-    var waiter: CancellableContinuation<Sent<C>>? = null
+    var waiter: CancellableContinuation<Outcome<Unit>>? = null
 
     override fun run(now: Nanos) = client.owe(this)
 
-    override fun settled(outcome: Outcome) {
-        waiter?.resume(Sent.Taken)
+    override fun settled(outcome: OpResult) {
+        waiter?.resume(Outcome.Ok)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    override fun ended(end: End<*>) {
-        waiter?.resume(Sent.NotSent.Ended(end as End<C>))
+    override fun ended(end: Failure) {
+        waiter?.resume(Outcome.failed(end))
     }
 }
 
 /** The orderly close, recorded on the lane. */
-private class CloseOp<C>(
-    private val client: WsClient<C>,
+private class CloseOp(
+    private val client: WsClient,
     private val raw: Int,
     private val reason: String,
 ) : Op() {
     override fun run(now: Nanos) = client.oweClose(raw, reason)
 
-    override fun settled(outcome: Outcome) = Unit
+    override fun settled(outcome: OpResult) = Unit
 
-    override fun ended(end: End<*>) = Unit
-}
-
-/** A send found every in-flight place taken. */
-internal object Busy : com.ditchoom.sansio.Failure.Unavailable {
-    override val kind: com.ditchoom.sansio.FailureKind get() = com.ditchoom.sansio.FailureKind.Busy
-
-    override fun toString(): String = "Busy"
+    override fun ended(end: Failure) = Unit
 }
 
 /** The machine was built without a WebSocket carrier beneath it. A bug in the stack's assembly. */
@@ -274,7 +274,7 @@ private object EmptyKept : Kept {
  * Whole messages from the lane (one producer) to the receiver (one at a time): a ring of [capacity] with no lock; a
  * receiver parks on one continuation, the lane wakes it. The end comes after every message before it.
  */
-internal class Inbox<C>(
+internal class Inbox(
     private val capacity: Int,
 ) {
     private val kinds = IntArray(capacity)
@@ -282,11 +282,11 @@ internal class Inbox<C>(
     private val head = AtomicInt(0)
     private val tail = AtomicInt(0)
     private val waiter = AtomicReference<CancellableContinuation<Unit>?>(null)
-    private val ended = AtomicReference<End<C>?>(null)
-    private val flow = MutableStateFlow<StreamState<C>>(StreamState.Open)
+    private val ended = AtomicReference<End?>(null)
+    private val flow = MutableStateFlow<StreamState>(StreamState.Open)
     private val message = Message()
 
-    val state: StateFlow<StreamState<C>> = flow.asStateFlow()
+    val state: StateFlow<StreamState> = flow.asStateFlow()
 
     /** Lane: false when [capacity] messages are already waiting. */
     fun offer(
@@ -304,7 +304,7 @@ internal class Inbox<C>(
     }
 
     /** Any thread, the first call wins: no message after it. */
-    fun end(end: End<C>) {
+    fun end(end: End) {
         if (ended.compareAndSet(null, end)) {
             wake()
             if (head.load() == tail.load()) flow.value = StreamState.Ended(end)
@@ -323,26 +323,26 @@ internal class Inbox<C>(
         }
     }
 
-    suspend fun awaitEnd(): End<C> {
+    suspend fun awaitEnd(): End {
         while (true) {
             ended.load()?.let { return it }
             park()
         }
     }
 
-    suspend fun receiveEach(each: suspend (WsMessage) -> Unit): End<C> {
+    suspend fun receiveEach(each: FlowCollector<WsMessage>): End {
         while (true) {
-            if (!take(each)) return endedWith()
+            if (!take { each.emit(it) }) return endedWith()
         }
     }
 
-    suspend fun <R> receive(block: suspend (WsMessage) -> R): Received<R, C> {
-        var result: Received<R, C>? = null
-        if (take { result = Received.Value(block(it)) }) return result!!
-        return Received.Ended(endedWith())
+    suspend fun <R> receive(block: suspend (WsMessage) -> R): Outcome<R> {
+        var result: Outcome<R>? = null
+        if (take { result = Outcome.ok(block(it)) }) return result!!
+        return Outcome.failed(endedWith())
     }
 
-    private fun endedWith(): End<C> {
+    private fun endedWith(): End {
         val end = ended.load()!!
         flow.value = StreamState.Ended(end)
         return end
