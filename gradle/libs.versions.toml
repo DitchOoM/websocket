@@ -12,9 +12,9 @@ buffer = "7.0.0-alpha02"
 bufferCompression = "7.0.0-alpha02"
 bufferCodec = "7.0.0-alpha02"
 ksp = "2.3.13"
-socket = "5.0.0-a6local-noread2"
+socket = "5.0.0-a6local-tcp"
 # The sans-io line (socket 5.0 alphas, Maven Local while unreleased) and the buffer it was built on.
-sansIo = "5.0.0-a6local-noread2"
+sansIo = "5.0.0-a6local-tcp"
 bufferSansIo = "7.0.0-alpha02"
 androidxTestRunner = "1.7.0"
 androidxTestRules = "1.7.0"
@@ -27,7 +27,7 @@ buffer-compression = { module = "com.ditchoom:buffer-compression", version.ref =
 buffer-codec = { module = "com.ditchoom:buffer-codec", version.ref = "bufferCodec" }
 buffer-codec-processor = { module = "com.ditchoom:buffer-codec-processor", version.ref = "bufferCodec" }
 buffer-flow = { module = "com.ditchoom:buffer-flow", version.ref = "buffer" }
-socket = { module = "com.ditchoom:socket", version.ref = "socket" }
+socket = { module = "com.ditchoom:socket-tcp", version.ref = "socket" }
 network-monitor = { module = "com.ditchoom:network-monitor", version.ref = "sansIo" }
 socket-network = { module = "com.ditchoom:socket-network", version.ref = "sansIo" }
 outcome = { module = "com.ditchoom:outcome", version.ref = "sansIo" }

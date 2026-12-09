@@ -111,7 +111,7 @@ kotlin {
         nativeMain.get().dependsOn(nonJvmMain)
         // The Autobahn client and other integration runs dial real sockets.
         jvmTest.dependencies {
-            implementation(libs.socket.sansio)
+            implementation(libs.socket)
         }
         val androidUnitTest by getting {
             dependencies {
