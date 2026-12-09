@@ -4,12 +4,13 @@ import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Charset
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.ReadBuffer
-import com.ditchoom.buffer.flow.ReadResult
+import com.ditchoom.buffer.flow.ReadPolicy
 import com.ditchoom.outcome.orReturn
 import com.ditchoom.socket.BoundServer
 import com.ditchoom.socket.ClientSocket
 import com.ditchoom.socket.ServerSocket
 import com.ditchoom.socket.bind
+import com.ditchoom.socket.read
 import com.ditchoom.websocket.WebSocketConnectionOptions
 import com.ditchoom.websocket.WebSocketException
 import com.ditchoom.websocket.WebSocketMessage
@@ -79,8 +80,7 @@ class DescriptorLeakTest {
         // serve closes each connection when its handler returns, and a handler that throws ends only its own.
         server.serve {
             val client = this
-            val request = (client.read(5.seconds) as ReadResult.Data).buffer
-            val requestText = request.readString(request.remaining(), Charset.UTF8)
+            val requestText = client.read(ReadPolicy.Bounded(5.seconds)) { it.readString() }.orReturn { fail("no request: $it") }
             val key =
                 requestText
                     .lineSequence()
@@ -112,7 +112,7 @@ class DescriptorLeakTest {
                     client.write(serverCloseFrame(), 5.seconds)
                     // Hold the socket until the client hangs up so it is the client's close that is measured.
                     try {
-                        while (client.read(5.seconds) is ReadResult.Data) delay(10)
+                        while (client.read(ReadPolicy.Bounded(5.seconds)) { it.skip() }.fold({ true }, { false })) delay(10)
                     } catch (_: Exception) {
                     }
                 }
@@ -141,7 +141,7 @@ class DescriptorLeakTest {
                 serve(server) { client, _ ->
                     client.write(text("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"), 5.seconds)
                     try {
-                        while (client.read(5.seconds) is ReadResult.Data) delay(10)
+                        while (client.read(ReadPolicy.Bounded(5.seconds)) { it.skip() }.fold({ true }, { false })) delay(10)
                     } catch (_: Exception) {
                     }
                 }

@@ -8,12 +8,18 @@ import com.ditchoom.buffer.flow.Connection
 import com.ditchoom.buffer.flow.ReadPolicy
 import com.ditchoom.buffer.flow.ReadResult
 import com.ditchoom.buffer.flow.WritePolicy
+import com.ditchoom.outcome.DeadlinePassed
+import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Outcome
 import com.ditchoom.outcome.orReturn
 import com.ditchoom.socket.ClientSocket
+import com.ditchoom.socket.LocalStall
 import com.ditchoom.socket.SocketClosedException
+import com.ditchoom.socket.SocketTimeoutException
+import com.ditchoom.socket.TimeoutContext
 import com.ditchoom.socket.TransportConfig
 import com.ditchoom.socket.connect
+import com.ditchoom.socket.read
 import com.ditchoom.websocket.CompressionOptions
 import com.ditchoom.websocket.WebSocketConnectionOptions
 import com.ditchoom.websocket.WebSocketMessage
@@ -44,7 +50,47 @@ object TcpStreams : StreamConnector {
         hostname: String,
         port: Int,
         config: TransportConfig,
-    ): Outcome<ByteStream> = ClientSocket.connect(hostname, port, config)
+    ): Outcome<ByteStream> = ClientSocket.connect(hostname, port, config).fold(
+        { Outcome.ok(it.asByteStream()) },
+        { Outcome.failed(it) },
+    )
+}
+
+/**
+ * This socket as a [ByteStream], which it is not: a socket reads in a block that lends the bytes, and the frame codec
+ * keeps what it reads, so each read of the stream copies the chunk (the caller frees it). A peer finish is
+ * [ReadResult.End], a reset [ReadResult.Reset]; a deadline passed is a [SocketTimeoutException], and any other end a
+ * [SocketClosedException], as the socket's own owned read raised them.
+ */
+fun ClientSocket.asByteStream(): ByteStream = ClientSocketStream(this)
+
+private class ClientSocketStream(
+    private val socket: ClientSocket,
+) : ByteStream {
+    override val isOpen: Boolean get() = socket.isOpen
+
+    override val readPolicy: ReadPolicy get() = socket.readPolicy
+
+    override val writePolicy: WritePolicy get() = socket.writePolicy
+
+    override suspend fun read(deadline: Duration): ReadResult =
+        socket
+            .read(if (deadline.isInfinite()) ReadPolicy.UntilClosed else ReadPolicy.Bounded(deadline)) { it.copy() }
+            .fold({ ReadResult.Data(it) }, { why ->
+                when (why) {
+                    End.PeerFinished -> ReadResult.End
+                    is End.PeerReset -> ReadResult.Reset
+                    is DeadlinePassed -> throw SocketTimeoutException(TimeoutContext.Read(deadline), LocalStall.Unsupported)
+                    else -> throw SocketClosedException.General("The read ended: $why")
+                }
+            })
+
+    override suspend fun write(
+        buffer: ReadBuffer,
+        deadline: Duration,
+    ): BytesWritten = socket.write(buffer, deadline)
+
+    override suspend fun close() = socket.close()
 }
 
 /**

@@ -8,15 +8,21 @@ import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.ReadBuffer.Companion.EMPTY_BUFFER
 import com.ditchoom.buffer.codec.Codec
 import com.ditchoom.buffer.deterministic
+import com.ditchoom.buffer.flow.ByteStream
+import com.ditchoom.buffer.flow.BytesWritten
 import com.ditchoom.buffer.flow.Connection
 import com.ditchoom.buffer.flow.ReadPolicy
+import com.ditchoom.buffer.flow.ReadResult
 import com.ditchoom.buffer.flow.WritePolicy
 import com.ditchoom.buffer.freeIfNeeded
+import com.ditchoom.outcome.End
 import com.ditchoom.outcome.orReturn
 import com.ditchoom.socket.ClientSocket
+import com.ditchoom.socket.SocketClosedException
 import com.ditchoom.socket.TlsConfig
 import com.ditchoom.socket.TransportConfig
 import com.ditchoom.socket.connect
+import com.ditchoom.socket.read
 import com.ditchoom.websocket.codecs.BinaryPassThroughCodec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -24,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -58,7 +65,7 @@ internal suspend fun <B> connectForTest(
                 ClientSocket.connect(connectionOptions.name, connectionOptions.port, config).orReturn { error("no connection: $it") }
             }
         connectWebSocket(
-            transport = transport,
+            transport = TestSocketStream(transport),
             connectionOptions = connectionOptions,
             binaryCodec = binaryCodec,
         )
@@ -379,3 +386,32 @@ internal fun randomStringByKotlinRandom(len: Int) =
     (1..len)
         .map { Random.nextInt(0, charPool.size).let { charPool[it] } }
         .joinToString("")
+
+/** A [ClientSocket] as the [ByteStream] the codec reads: each read copies the chunk the socket lends. websocket-tcp's `asByteStream` is the same, which this module's tests cannot see. */
+private class TestSocketStream(
+    private val socket: ClientSocket,
+) : ByteStream {
+    override val isOpen: Boolean get() = socket.isOpen
+
+    override val readPolicy: ReadPolicy get() = socket.readPolicy
+
+    override val writePolicy: WritePolicy get() = socket.writePolicy
+
+    override suspend fun read(deadline: Duration): ReadResult =
+        socket
+            .read(if (deadline.isInfinite()) ReadPolicy.UntilClosed else ReadPolicy.Bounded(deadline)) { it.copy() }
+            .fold({ ReadResult.Data(it) }, { why ->
+                when (why) {
+                    End.PeerFinished -> ReadResult.End
+                    is End.PeerReset -> ReadResult.Reset
+                    else -> throw SocketClosedException.General("The read ended: $why")
+                }
+            })
+
+    override suspend fun write(
+        buffer: ReadBuffer,
+        deadline: Duration,
+    ): BytesWritten = socket.write(buffer, deadline)
+
+    override suspend fun close() = socket.close()
+}
