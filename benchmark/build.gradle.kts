@@ -28,7 +28,6 @@ kotlin {
 
     if (org.jetbrains.kotlin.konan.target.HostManager.hostIsMac) {
         macosArm64()
-        macosX64()
     }
 
     if (hostOs == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_X64) {
@@ -54,7 +53,6 @@ benchmark {
         register("jvm")
         if (org.jetbrains.kotlin.konan.target.HostManager.hostIsMac) {
             register("macosArm64")
-            register("macosX64")
         }
         if (hostOs == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_X64) {
             register("linuxX64")

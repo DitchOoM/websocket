@@ -41,18 +41,14 @@ kotlin {
         nodejs()
     }
 
+    // socket 5.0 publishes no x64 Apple targets and no watchosArm64 (ILP32): this module follows it.
     if (hostOs.family.isAppleFamily) {
-        macosX64()
         macosArm64()
         iosArm64()
         iosSimulatorArm64()
-        iosX64()
         tvosArm64()
         tvosSimulatorArm64()
-        tvosX64()
-        watchosArm64()
         watchosSimulatorArm64()
-        watchosX64()
     }
 
     if (hostOs == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_X64) {

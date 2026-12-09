@@ -63,18 +63,14 @@ kotlin {
     }
 
     // Apple targets (only on macOS host)
+    // socket 5.0 publishes no x64 Apple targets and no watchosArm64 (ILP32): this module follows it.
     if (hostOs.family.isAppleFamily) {
-        macosX64()
         macosArm64()
         iosArm64()
         iosSimulatorArm64()
-        iosX64()
         tvosArm64()
         tvosSimulatorArm64()
-        tvosX64()
-        watchosArm64()
         watchosSimulatorArm64()
-        watchosX64()
     }
 
     // Linux targets (only on Linux host)
@@ -91,16 +87,11 @@ kotlin {
             val appleNativeImplDir = file("src/appleNativeImpl/kotlin")
             listOf(
                 "macosArm64Main",
-                "macosX64Main",
                 "iosArm64Main",
                 "iosSimulatorArm64Main",
-                "iosX64Main",
                 "tvosArm64Main",
                 "tvosSimulatorArm64Main",
-                "tvosX64Main",
-                "watchosArm64Main",
                 "watchosSimulatorArm64Main",
-                "watchosX64Main",
             ).forEach { sourceSetName ->
                 findByName(sourceSetName)?.kotlin?.srcDir(appleNativeImplDir)
             }

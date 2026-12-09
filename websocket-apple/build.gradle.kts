@@ -27,14 +27,11 @@ kotlin {
     jvmToolchain(21)
 
     if (hostOs.family.isAppleFamily) {
-        macosX64()
         macosArm64()
         iosArm64()
         iosSimulatorArm64()
-        iosX64()
         tvosArm64()
         tvosSimulatorArm64()
-        tvosX64()
         // watchOS intentionally excluded: watchosArm64 uses ILP32 ABI so
         // NSInteger/NSUInteger differ in width from LP64 (iOS/macOS/tvOS), and
         // NSURLSessionWebSocketDelegate overrides require bit-width-variant

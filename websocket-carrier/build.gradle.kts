@@ -23,7 +23,7 @@ project.version = getNextVersion(!isRunningOnGithub).toString()
 repositories {
     // Maven Local only for the unreleased sans-io line (socket's 5.0 alphas): nothing else resolves from it.
     mavenLocal {
-        content { includeVersionByRegex("com\\.ditchoom", ".*", ".*-local") }
+        content { includeVersionByRegex("com\\.ditchoom", ".*", ".*(-local|-a6local-ws)") }
     }
     mavenCentral()
     google()
@@ -81,6 +81,7 @@ kotlin {
             languageSettings.optIn("kotlin.concurrent.atomics.ExperimentalAtomicApi")
         }
         commonMain.dependencies {
+            api(libs.outcome)
             api(libs.sansio)
             api(libs.sansio.call)
             api(libs.http.core)
@@ -93,6 +94,8 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.sansio.testkit)
+            implementation(libs.socket.network)
+            implementation(libs.network.monitor)
         }
         val commonJvmMain by creating {
             dependsOn(commonMain.get())

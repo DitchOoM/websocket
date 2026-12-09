@@ -66,7 +66,7 @@ internal object BufferPayloadCodec : Codec<BufferPayload> {
     override fun wireSize(
         value: BufferPayload,
         context: EncodeContext,
-    ): WireSize = WireSize.Exact(value.buffer.remaining())
+    ): WireSize = WireSize.exact(value.buffer.remaining())
 
     override fun peekFrameSize(
         stream: StreamProcessor,
