@@ -3,7 +3,9 @@ package com.ditchoom.websocket.carrier
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.sansio.Credit
 import com.ditchoom.sansio.Kept
+import com.ditchoom.sansio.LaneWake
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 
@@ -89,6 +91,8 @@ internal class Growable(
  */
 internal class KeptPool(
     private val factory: BufferFactory,
+    /** The lane's wake, for a credit handed back when a slice kept with one is released. */
+    private val wake: LaneWake,
 ) {
     private val free = AtomicReference<PooledKept?>(null)
     private val closed = AtomicInt(0)
@@ -98,6 +102,14 @@ internal class KeptPool(
         source: ReadBuffer,
         from: Int,
         length: Int,
+    ): Kept = copyOf(source, from, length, Uncounted)
+
+    /** As [copyOf], and its release adds [length] to [credit] and wakes the lane. Lane only. */
+    fun copyOf(
+        source: ReadBuffer,
+        from: Int,
+        length: Int,
+        credit: Credit,
     ): Kept {
         val node = pop(length) ?: PooledKept(this, factory.allocate(maxOf(length, MIN_BYTES)))
         val into = node.store
@@ -111,7 +123,7 @@ internal class KeptPool(
         source.position(position)
         into.setLimit(length)
         into.position(0)
-        node.lent()
+        node.lent(credit)
         return node
     }
 
@@ -125,6 +137,14 @@ internal class KeptPool(
                 return null
             }
         }
+    }
+
+    /** Hands [bytes] back to [credit], unless the slice was kept without one. Any thread. */
+    fun credit(
+        credit: Credit,
+        bytes: Int,
+    ) {
+        if (credit !== Uncounted) credit.released(bytes, wake)
     }
 
     fun push(node: PooledKept) {
@@ -153,6 +173,9 @@ internal class KeptPool(
 
     private companion object {
         const val MIN_BYTES = 256
+
+        /** What a slice kept without a credit counts to: never read. */
+        val Uncounted = Credit()
     }
 }
 
@@ -166,11 +189,19 @@ internal class PooledKept(
 
     override val bytes: ReadBuffer get() = store
 
-    fun lent() {
+    private lateinit var credit: Credit
+
+    fun lent(to: Credit) {
+        credit = to
         held.store(1)
     }
 
     override fun release() {
-        if (held.compareAndSet(1, 0)) pool.push(this)
+        if (!held.compareAndSet(1, 0)) return
+        // Read before the push: once pushed, the lane may lend this node again.
+        val to = credit
+        val bytes = store.limit()
+        pool.push(this)
+        pool.credit(to, bytes)
     }
 }

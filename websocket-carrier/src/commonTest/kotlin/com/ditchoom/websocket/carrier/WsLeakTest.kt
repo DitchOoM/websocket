@@ -99,6 +99,7 @@ class WsLeakTest {
                     1L shl 24,
                     factory,
                     Random(round),
+                    com.ditchoom.sansio.LaneWake { },
                 )
             val h = MachineHarness(carrier, VirtualClock(), 1 shl 20, 1 shl 20)
             h.room(1 shl 20)

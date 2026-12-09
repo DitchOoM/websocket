@@ -283,7 +283,7 @@ class WsCarrierTest {
         rig.h.advance(rig.request.handshakeWithin.inWholeNanoseconds + 1)
         val end = rig.above.ends.single()
         assertTrue(end is End.Lost, "$end")
-        assertEquals(WsLoss.HandshakeTimedOut, end.why)
+        assertEquals(LossKind.HandshakeUnanswered, end.why)
     }
 
     @Test
@@ -312,7 +312,7 @@ class WsCarrierTest {
 internal class LinkRig(
     above: com.ditchoom.sansio.Machine,
 ) {
-    private val carrier =
+    private val carrier: WsCarrier =
         WsCarrier(
             above,
             WsRequest("example.com", "/"),
@@ -321,8 +321,9 @@ internal class LinkRig(
             com.ditchoom.sansio.Limits.Default.maxQueuedSendBytes,
             BufferFactory.managed(),
             kotlin.random.Random(3),
+            com.ditchoom.sansio.LaneWake { h.wake.wake() },
         )
-    private val h =
+    private val h: com.ditchoom.sansio.testkit.MachineHarness =
         com.ditchoom.sansio.testkit
             .MachineHarness(carrier)
 

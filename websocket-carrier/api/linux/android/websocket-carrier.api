@@ -4,12 +4,6 @@ public final class com/ditchoom/websocket/carrier/DeflateLevelOutOfRange : java/
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/ditchoom/websocket/carrier/HandshakeEnded : com/ditchoom/sansio/EndDetail {
-	public fun <init> (Lcom/ditchoom/sansio/End;)V
-	public final fun getEnd ()Lcom/ditchoom/sansio/End;
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/ditchoom/websocket/carrier/HandshakeFault {
 	public static final field Companion Lcom/ditchoom/websocket/carrier/HandshakeFault$Companion;
 	public final fun getId ()I
@@ -86,12 +80,6 @@ public final class com/ditchoom/websocket/carrier/Takeover$Companion {
 	public final fun getReset--vCgIpE ()I
 }
 
-public final class com/ditchoom/websocket/carrier/Thrown : com/ditchoom/sansio/EndDetail {
-	public fun <init> (Ljava/lang/Throwable;)V
-	public final fun getCause ()Ljava/lang/Throwable;
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/ditchoom/websocket/carrier/UnsendableCloseCode : java/lang/IllegalArgumentException {
 	public fun <init> (I)V
 	public final fun getRaw ()I
@@ -106,19 +94,19 @@ public final class com/ditchoom/websocket/carrier/WaitOutOfRange : java/lang/Ill
 
 public final class com/ditchoom/websocket/carrier/WebSocket : com/ditchoom/sansio/call/ReceiveStream {
 	public static final field Companion Lcom/ditchoom/websocket/carrier/WebSocket$Companion;
-	public final fun close (Ljava/lang/Object;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun close (Lcom/ditchoom/outcome/WireCode;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getState ()Lkotlinx/coroutines/flow/StateFlow;
-	public fun receive (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun receiveEach (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun send (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun send-x_zbtT8 (Lcom/ditchoom/buffer/ReadBuffer;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun receive-ogkYw7w (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun receiveEach (Lkotlinx/coroutines/flow/FlowCollector;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun send-C9Eg8Hc (Lcom/ditchoom/buffer/ReadBuffer;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun send-ogkYw7w (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WebSocket$Companion {
 	public final fun carrier (Lcom/ditchoom/websocket/carrier/WsRequest;)Lcom/ditchoom/sansio/Carrier;
-	public final fun carrier (Lcom/ditchoom/websocket/carrier/WsRequest;Lcom/ditchoom/websocket/carrier/WsCodes;Lcom/ditchoom/sansio/Limits;)Lcom/ditchoom/sansio/Carrier;
-	public final fun connect (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/carrier/WsRequest;Lcom/ditchoom/websocket/carrier/WsCodes;Lcom/ditchoom/sansio/Limits;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun carrier (Lcom/ditchoom/websocket/carrier/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;)Lcom/ditchoom/sansio/Carrier;
+	public final fun connect (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/carrier/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun connect (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/carrier/WsRequest;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun over (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/sansio/Carrier;)Lcom/ditchoom/sansio/Transport;
 	public final fun over (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/carrier/WsRequest;)Lcom/ditchoom/sansio/Transport;
@@ -143,82 +131,117 @@ public final class com/ditchoom/websocket/carrier/WsBoundary$Companion {
 	public final fun getEachFlush-YL4_fTo ()I
 }
 
-public abstract interface class com/ditchoom/websocket/carrier/WsCloseCode {
+public abstract interface class com/ditchoom/websocket/carrier/WsCloseCode : com/ditchoom/outcome/WireCode {
+	public static final field Companion Lcom/ditchoom/websocket/carrier/WsCloseCode$Companion;
 	public abstract fun getRaw ()I
+	public fun getWire ()J
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$Abnormal : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$Abnormal;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/ditchoom/websocket/carrier/WsCloseCode$Companion {
+	public final fun getDecoder ()Lcom/ditchoom/outcome/CodeDecoder;
+	public final fun of (I)Lcom/ditchoom/websocket/carrier/WsCloseCode;
+}
+
+public final class com/ditchoom/websocket/carrier/WsCloseCode$DefaultImpls {
+	public static fun getWire (Lcom/ditchoom/websocket/carrier/WsCloseCode;)J
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$GoingAway : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$GoingAway;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$InternalError : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$InternalError;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$InvalidPayload : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$InvalidPayload;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$MandatoryExtension : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$MandatoryExtension;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$MessageTooBig : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$MessageTooBig;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$NoStatus : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$NoStatus;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$Normal : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$Normal;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$PolicyViolation : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$PolicyViolation;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$Private : com/ditchoom/websocket/carrier/WsCloseCode {
 	public fun <init> (I)V
 	public fun equals (Ljava/lang/Object;)Z
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$ProtocolError : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$ProtocolError;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$Registered : com/ditchoom/websocket/carrier/WsCloseCode {
 	public fun <init> (I)V
 	public fun equals (Ljava/lang/Object;)Z
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -226,25 +249,19 @@ public final class com/ditchoom/websocket/carrier/WsCloseCode$Registered : com/d
 public final class com/ditchoom/websocket/carrier/WsCloseCode$Unrecognized : com/ditchoom/websocket/carrier/WsCloseCode {
 	public fun <init> (I)V
 	public fun equals (Ljava/lang/Object;)Z
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/carrier/WsCloseCode$UnsupportedData : com/ditchoom/websocket/carrier/WsCloseCode {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsCloseCode$UnsupportedData;
+	public fun getName ()Ljava/lang/String;
 	public fun getRaw ()I
+	public fun getWire ()J
 	public fun toString ()Ljava/lang/String;
-}
-
-public abstract interface class com/ditchoom/websocket/carrier/WsCodes {
-	public static final field Companion Lcom/ditchoom/websocket/carrier/WsCodes$Companion;
-	public abstract fun of (I)Ljava/lang/Object;
-	public abstract fun raw (Ljava/lang/Object;)I
-}
-
-public final class com/ditchoom/websocket/carrier/WsCodes$Companion {
-	public final fun getStandard ()Lcom/ditchoom/websocket/carrier/WsCodes;
 }
 
 public abstract interface class com/ditchoom/websocket/carrier/WsCompression {
@@ -255,18 +272,11 @@ public final class com/ditchoom/websocket/carrier/WsCompression$Off : com/ditcho
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/ditchoom/websocket/carrier/WsFailureKinds {
-	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsFailureKinds;
-	public final fun getCrashed-pDjNLQc ()I
-}
-
 public final class com/ditchoom/websocket/carrier/WsFrames {
 	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsFrames;
-	public final fun getClose-svoQV4E ()I
-	public final fun getData-svoQV4E ()I
-	public final fun getHandshake-svoQV4E ()I
-	public final fun getHeader-svoQV4E ()I
-	public final fun getPong-svoQV4E ()I
+	public final fun getClose-Sj986dQ ()I
+	public final fun getData-Sj986dQ ()I
+	public final fun getHeader-Sj986dQ ()I
 }
 
 public final class com/ditchoom/websocket/carrier/WsKind {
@@ -288,6 +298,12 @@ public final class com/ditchoom/websocket/carrier/WsKind$Companion {
 	public final fun getText-JtEyzB8 ()I
 }
 
+public final class com/ditchoom/websocket/carrier/WsLoss {
+	public static final field INSTANCE Lcom/ditchoom/websocket/carrier/WsLoss;
+	public final fun getCloseTimedOut-0OPBoro ()I
+	public final fun getHandshakeEnded-0OPBoro ()I
+}
+
 public abstract interface class com/ditchoom/websocket/carrier/WsMessage {
 	public abstract fun getBytes ()Lcom/ditchoom/buffer/ReadBuffer;
 	public abstract fun getKind-JtEyzB8 ()I
@@ -300,7 +316,7 @@ public abstract interface class com/ditchoom/websocket/carrier/WsMessages {
 	public abstract fun sending-67Zivqc (I)V
 }
 
-public abstract interface class com/ditchoom/websocket/carrier/WsRefusal : com/ditchoom/sansio/EndDetail {
+public abstract interface class com/ditchoom/websocket/carrier/WsRefusal : com/ditchoom/outcome/Rejected {
 }
 
 public final class com/ditchoom/websocket/carrier/WsRefusal$Invalid : com/ditchoom/websocket/carrier/WsRefusal {
@@ -310,7 +326,8 @@ public final class com/ditchoom/websocket/carrier/WsRefusal$Invalid : com/ditcho
 }
 
 public final class com/ditchoom/websocket/carrier/WsRefusal$Status : com/ditchoom/websocket/carrier/WsRefusal {
-	public synthetic fun <init> (ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (ILcom/ditchoom/outcome/PeerReason;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getReason ()Lcom/ditchoom/outcome/PeerReason;
 	public final fun getStatus-kktcdmY ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -338,9 +355,15 @@ public final class com/ditchoom/websocket/carrier/WsRequest {
 	public final fun withSubprotocol-Tz1lYMA (Ljava/lang/String;)Lcom/ditchoom/websocket/carrier/WsRequest;
 }
 
-public final class com/ditchoom/websocket/carrier/WsViolation : com/ditchoom/sansio/EndDetail {
+public final class com/ditchoom/websocket/carrier/WsViolation : com/ditchoom/outcome/End$Violated {
 	public static final field Companion Lcom/ditchoom/websocket/carrier/WsViolation$Companion;
+	public fun getAt-Sj986dQ ()I
+	public synthetic fun getCode ()Lcom/ditchoom/outcome/WireCode;
+	public fun getCode ()Lcom/ditchoom/websocket/carrier/WsCloseCode;
+	public fun getEvidence ()Lcom/ditchoom/outcome/Evidence;
 	public final fun getId ()I
+	public fun getPath ()Ljava/lang/String;
+	public fun getSpec-DIBllUo ()Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
 }
 

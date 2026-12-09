@@ -23,6 +23,7 @@ import com.ditchoom.sansio.Credit
 import com.ditchoom.sansio.Fields
 import com.ditchoom.sansio.Inlet
 import com.ditchoom.sansio.Kept
+import com.ditchoom.sansio.LaneWake
 import com.ditchoom.sansio.Machine
 import com.ditchoom.sansio.Mark
 import com.ditchoom.sansio.Nanos
@@ -55,6 +56,8 @@ internal class WsCarrier(
     private val maxQueuedSendBytes: Long,
     private val factory: BufferFactory,
     private val random: Random,
+    /** The link's lane wake: a credit for bytes this carrier holds itself is handed back on it. */
+    wake: LaneWake,
 ) : Machine,
     Probe,
     WsMessages {
@@ -97,7 +100,7 @@ internal class WsCarrier(
     private var inbound = IN_OPEN
     private var peerCode = 1005
     private var peerReason: PeerReason = PeerReason.None
-    private val keptPool = KeptPool(factory)
+    private val keptPool = KeptPool(factory, wake)
 
     // ── outbound ────────────────────────────────────────────────────────────────────────────────────────────────
     private var up: Growable? = null
@@ -179,7 +182,7 @@ internal class WsCarrier(
         val next = h1.onFlush(out, now)
         if (phase != P_HANDSHAKE) return next
         handshakeEnd?.let { return abort(refusedEnd(it)) }
-        if (now.raw >= handshakeAt) return abort(End.Lost(WsLoss.HandshakeTimedOut))
+        if (now.raw >= handshakeAt) return abort(End.Lost(LossKind.HandshakeUnanswered))
         return earliest(next, handshakeAt)
     }
 
@@ -1017,11 +1020,18 @@ internal class WsCarrier(
                 return kept
             }
 
-            // The carrier holds no wake for its lane, so it cannot hand a credit back when a copy is released.
+            // A copy kept with a credit hands its length back on the link's wake when released.
             override fun keep(
                 length: Int,
                 credit: Credit,
-            ): Kept = throw CreditNotOffered(length)
+            ): Kept {
+                val b = pending!!.buffer
+                val at = b.position()
+                if (length < 0 || length > b.remaining()) throw KeptPastOffered(length, b.remaining())
+                val kept = keptPool.copyOf(b, at, length, credit)
+                b.position(at + length)
+                return kept
+            }
         }
 
     private companion object {
@@ -1094,13 +1104,6 @@ private object NoBytes : Inlet {
         length: Int,
         credit: Credit,
     ): Kept = throw KeptPastOffered(length, 0)
-}
-
-/** A machine asked a WebSocket carrier to keep [length] bytes with a credit, over bytes the carrier itself holds. */
-public class CreditNotOffered(
-    public val length: Int,
-) : UnsupportedOperationException() {
-    override fun toString(): String = "CreditNotOffered(length=$length)"
 }
 
 /** A machine kept [length] bytes of an offer that had [unread]. A bug in that machine. */

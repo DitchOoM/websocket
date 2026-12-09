@@ -43,9 +43,9 @@ class WebSocketClientTest {
                 }
             val (received, sent) = result
             val end = received.fold({ error("received $it") }, { it })
-            assertIs<End.Lost>(end, "$end")
-            assertEquals(WsLoss.Crashed, end.why)
-            assertTrue(sent.fold({ false }, { true }), "$sent")
+            val threw = assertIs<End.Threw>(end, "$end")
+            assertEquals("read loop died", threw.cause.message)
+            assertIs<End.Threw>(sent.fold({ error("sent") }, { it }), "a send after the end gets the same end")
         }
 
     @Test

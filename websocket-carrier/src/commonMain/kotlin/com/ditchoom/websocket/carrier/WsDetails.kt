@@ -23,8 +23,7 @@ public object WsFrames {
 
 /** WebSocket's own reasons a link is gone when nobody ended it (`End.Lost.why`). */
 public object WsLoss {
-    /** The HTTP/1.1 upgrade: its deadline passed before the 101 arrived. */
-    public val HandshakeTimedOut: LossKind = LossKind(0x5753_0001)
+    // 0x5753_0001 was HandshakeTimedOut, now the shared LossKind.HandshakeUnanswered; never reuse the id.
 
     /** The upgrade's HTTP/1.1 exchange ended before it answered either way. */
     public val HandshakeEnded: LossKind = LossKind(0x5753_0002)
@@ -32,8 +31,7 @@ public object WsLoss {
     /** The close handshake: the peer's close frame, or the link's end after it, did not come in time. */
     public val CloseTimedOut: LossKind = LossKind(0x5753_0003)
 
-    /** The connection's machinery threw: a bug, ended typed instead of hanging; the throwable is [WebSocket.crash]. */
-    public val Crashed: LossKind = LossKind(0x5753_0004)
+    // 0x5753_0004 was Crashed, now End.Threw holding what was thrown; never reuse the id.
 }
 
 /**

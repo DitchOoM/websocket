@@ -155,7 +155,7 @@ internal class Rig(
     holdBound: Int = 256 * 1024,
 ) {
     val above = Recorder()
-    val carrier =
+    val carrier: WsCarrier =
         WsCarrier(
             above,
             request,
@@ -164,8 +164,9 @@ internal class Rig(
             Limits.Default.maxQueuedSendBytes,
             BufferFactory.managed(),
             Random(7),
+            com.ditchoom.sansio.LaneWake { h.wake.wake() },
         )
-    val h =
+    val h: MachineHarness =
         MachineHarness(
             carrier,
             com.ditchoom.sansio.testkit

@@ -45,9 +45,6 @@ public class WebSocket internal constructor(
 
     override val state: StateFlow<StreamState> get() = client.inbox.state
 
-    /** What the connection's machinery threw when it ended [WsLoss.Crashed]; null otherwise. */
-    public val crash: Throwable? get() = client.crash.load()
-
     /** Sends [text] as one text message. Ok once the carrier holds it (not once it is on the wire). */
     public suspend fun send(text: String): Outcome<Unit> = client.send(text)
 
@@ -80,7 +77,7 @@ public class WebSocket internal constructor(
             codes: CodeDecoder,
             limits: Limits,
         ): Carrier =
-            Carrier { above ->
+            Carrier { above, wake ->
                 WsCarrier(
                     above,
                     request,
@@ -89,6 +86,7 @@ public class WebSocket internal constructor(
                     limits.maxQueuedSendBytes,
                     BufferFactory.Default,
                     Random.Default,
+                    wake,
                 )
             }
 

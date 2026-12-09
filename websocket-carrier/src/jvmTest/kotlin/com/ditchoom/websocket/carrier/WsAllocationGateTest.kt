@@ -78,7 +78,19 @@ class WsAllocationGateTest {
         val quiet = Quiet(reply)
         val request = WsRequest("example.com", "/").withCompression(compression)
         val carrier =
-            WsCarrier(quiet, request, WsCloseCode.Decoder, Limits.Default.maxMessageBytes, 1L shl 24, BufferFactory.managed(), Random(1))
+            WsCarrier(
+                quiet,
+                request,
+                WsCloseCode.Decoder,
+                Limits.Default.maxMessageBytes,
+                1L shl 24,
+                BufferFactory.managed(),
+                Random(
+                    1,
+                ),
+                com.ditchoom.sansio.LaneWake {
+                },
+            )
         val h = MachineHarness(carrier, VirtualClock(), 1 shl 20, 1 shl 20)
         h.room(1 shl 20)
         h.feed(switching(h.written(), extensions))

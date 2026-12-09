@@ -203,15 +203,6 @@ sealed interface com.ditchoom.websocket.carrier/WsRefusal : com.ditchoom.outcome
     }
 }
 
-final class com.ditchoom.websocket.carrier/CreditNotOffered : kotlin/UnsupportedOperationException { // com.ditchoom.websocket.carrier/CreditNotOffered|null[0]
-    constructor <init>(kotlin/Int) // com.ditchoom.websocket.carrier/CreditNotOffered.<init>|<init>(kotlin.Int){}[0]
-
-    final val length // com.ditchoom.websocket.carrier/CreditNotOffered.length|{}length[0]
-        final fun <get-length>(): kotlin/Int // com.ditchoom.websocket.carrier/CreditNotOffered.length.<get-length>|<get-length>(){}[0]
-
-    final fun toString(): kotlin/String // com.ditchoom.websocket.carrier/CreditNotOffered.toString|toString(){}[0]
-}
-
 final class com.ditchoom.websocket.carrier/DeflateLevelOutOfRange : kotlin/IllegalArgumentException { // com.ditchoom.websocket.carrier/DeflateLevelOutOfRange|null[0]
     constructor <init>(kotlin/Int) // com.ditchoom.websocket.carrier/DeflateLevelOutOfRange.<init>|<init>(kotlin.Int){}[0]
 
@@ -292,8 +283,6 @@ final class com.ditchoom.websocket.carrier/WaitOutOfRange : kotlin/IllegalArgume
 }
 
 final class com.ditchoom.websocket.carrier/WebSocket : com.ditchoom.sansio.call/ReceiveStream<com.ditchoom.websocket.carrier/WsMessage> { // com.ditchoom.websocket.carrier/WebSocket|null[0]
-    final val crash // com.ditchoom.websocket.carrier/WebSocket.crash|{}crash[0]
-        final fun <get-crash>(): kotlin/Throwable? // com.ditchoom.websocket.carrier/WebSocket.crash.<get-crash>|<get-crash>(){}[0]
     final val state // com.ditchoom.websocket.carrier/WebSocket.state|{}state[0]
         final fun <get-state>(): kotlinx.coroutines.flow/StateFlow<com.ditchoom.sansio.call/StreamState> // com.ditchoom.websocket.carrier/WebSocket.state.<get-state>|<get-state>(){}[0]
 
@@ -469,10 +458,6 @@ final object com.ditchoom.websocket.carrier/WsFrames { // com.ditchoom.websocket
 final object com.ditchoom.websocket.carrier/WsLoss { // com.ditchoom.websocket.carrier/WsLoss|null[0]
     final val CloseTimedOut // com.ditchoom.websocket.carrier/WsLoss.CloseTimedOut|{}CloseTimedOut[0]
         final fun <get-CloseTimedOut>(): com.ditchoom.outcome/LossKind // com.ditchoom.websocket.carrier/WsLoss.CloseTimedOut.<get-CloseTimedOut>|<get-CloseTimedOut>(){}[0]
-    final val Crashed // com.ditchoom.websocket.carrier/WsLoss.Crashed|{}Crashed[0]
-        final fun <get-Crashed>(): com.ditchoom.outcome/LossKind // com.ditchoom.websocket.carrier/WsLoss.Crashed.<get-Crashed>|<get-Crashed>(){}[0]
     final val HandshakeEnded // com.ditchoom.websocket.carrier/WsLoss.HandshakeEnded|{}HandshakeEnded[0]
         final fun <get-HandshakeEnded>(): com.ditchoom.outcome/LossKind // com.ditchoom.websocket.carrier/WsLoss.HandshakeEnded.<get-HandshakeEnded>|<get-HandshakeEnded>(){}[0]
-    final val HandshakeTimedOut // com.ditchoom.websocket.carrier/WsLoss.HandshakeTimedOut|{}HandshakeTimedOut[0]
-        final fun <get-HandshakeTimedOut>(): com.ditchoom.outcome/LossKind // com.ditchoom.websocket.carrier/WsLoss.HandshakeTimedOut.<get-HandshakeTimedOut>|<get-HandshakeTimedOut>(){}[0]
 }

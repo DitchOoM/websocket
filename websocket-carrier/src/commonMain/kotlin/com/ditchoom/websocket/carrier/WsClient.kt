@@ -60,8 +60,6 @@ internal class WsClient(
 ) : MachineFactory {
     val inbox = Inbox(limits.maxHeldMessages)
 
-    /** What the connection's machinery threw, when it ended [WsLoss.Crashed]. */
-    val crash = AtomicReference<Throwable?>(null)
     private val session: Session = Session(this, limits, Reconnect.Never)
     private val ws = WebSocket(this)
 
@@ -81,9 +79,9 @@ internal class WsClient(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
-                        // A bug below or in a machine: the connection ends typed, no receiver or sender waits forever.
-                        crash.store(e)
-                        inbox.end(End.Lost(WsLoss.Crashed))
+                        // Our own code threw (a machine, the carrier, the pump): the session ended every waiter with
+                        // End.Threw; the inbox ends the same way, so no receiver waits forever.
+                        inbox.end(End.Threw(e))
                     }
                 }
             try {
