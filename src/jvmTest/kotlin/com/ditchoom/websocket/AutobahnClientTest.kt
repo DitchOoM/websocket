@@ -42,7 +42,11 @@ class AutobahnClientTest {
         runBlocking(Dispatchers.Default) {
             val count =
                 WebSocket.connect(transport, request("/getCaseCount")) { ws ->
-                    ws.receive { it.text() }.fold({ it.trim().toInt() }, { error("no case count: $it") })
+                    ws
+                        .receive { it.text() }
+                        .message()
+                        .trim()
+                        .toInt()
                 }
             val range =
                 System.getenv("AUTOBAHN_CASES")?.split('-')?.let { (a, b) -> a.toInt()..b.toInt() } ?: 1..count
@@ -81,22 +85,10 @@ class AutobahnClientTest {
         val deadline = System.nanoTime() + 15_000_000_000L
         while ((!index.isFile || index.length() == 0L) && System.nanoTime() < deadline) Thread.sleep(250)
         assertTrue(index.isFile, "no report index at ${index.absolutePath}")
-        val cases =
-            (JsonValue.parse(index.readText()) as? Map<*, *>)?.get(agent) as? Map<*, *>
-                ?: error("no cases recorded for agent $agent in ${index.absolutePath}")
-        return cases
-            .map { (id, v) ->
-                val r = v as Map<*, *>
-                AutobahnVerdict(id as String, r["behavior"] as String, r["behaviorClose"] as String)
-            }.sortedWith(
-                compareBy({ it.id.substringBefore('.').toInt() }, { it.id.split('.')[1].toInt() }, {
-                    it.id
-                        .split('.')
-                        .getOrNull(2)
-                        ?.toInt()
-                        ?: 0
-                }),
-            )
+        return when (val read = readAutobahnIndex(index.readText(), agent)) {
+            is AutobahnIndex.Read -> read.verdicts
+            is AutobahnIndex.NoCases -> throw NoCasesRecorded(read.agent, index.path)
+        }
     }
 
     private companion object {
@@ -105,118 +97,10 @@ class AutobahnClientTest {
     }
 }
 
-/** One case's two verdicts as the fuzzingserver wrote them: what the data was echoed as, and how the close went. */
-internal class AutobahnVerdict(
-    val id: String,
-    val behavior: String,
-    val behaviorClose: String,
-) {
-    private val all get() = listOf(behavior, behaviorClose)
-    val fails get() = all.any { it !in PASSING && it != UNIMPLEMENTED }
-    val unimplemented get() = !fails && all.any { it == UNIMPLEMENTED }
-
-    fun line() = "case $id: behavior=$behavior behaviorClose=$behaviorClose"
-
-    companion object {
-        const val UNIMPLEMENTED = "UNIMPLEMENTED"
-        val PASSING = setOf("OK", "NON-STRICT", "INFORMATIONAL")
-
-        /** Counts per behavior, per close behavior, and the unimplemented cases with why they are not failures. */
-        fun table(all: List<AutobahnVerdict>): String =
-            buildString {
-                appendLine("Autobahn verdicts over ${all.size} cases")
-                appendLine("  behavior:      " + all.groupingBy { it.behavior }.eachCount().toSortedMap())
-                appendLine("  behaviorClose: " + all.groupingBy { it.behaviorClose }.eachCount().toSortedMap())
-                all.filter { it.unimplemented }.forEach {
-                    appendLine(
-                        "  ${it.line()} (the fuzzingserver says this client does not implement the feature the case tests; not a failure)",
-                    )
-                }
-                all.filter { it.fails }.forEach { appendLine("  FAILED ${it.line()}") }
-            }
-    }
-}
-
-/** The smallest JSON reader that reads the report index: objects, arrays, strings, numbers, true/false/null. */
-private class JsonValue private constructor(
-    private val s: String,
-) {
-    private var i = 0
-
-    private fun ws() {
-        while (i < s.length && s[i].isWhitespace()) i++
-    }
-
-    private fun value(): Any? {
-        ws()
-        return when (val c = s[i]) {
-            '{' -> {
-                i++
-                val m = LinkedHashMap<String, Any?>()
-                ws()
-                if (s[i] == '}') {
-                    i++
-                } else {
-                    do {
-                        ws()
-                        val k = str()
-                        ws()
-                        i++ // ':'
-                        m[k] = value()
-                        ws()
-                    } while (s[i++] == ',')
-                }
-                m
-            }
-            '[' -> {
-                i++
-                val l = ArrayList<Any?>()
-                ws()
-                if (s[i] == ']') {
-                    i++
-                } else {
-                    do {
-                        l += value()
-                        ws()
-                    } while (s[i++] == ',')
-                }
-                l
-            }
-            '"' -> str()
-            else -> {
-                val start = i
-                while (i < s.length && s[i] !in ",}] \n\r\t") i++
-                s.substring(start, i).also { check(it.isNotEmpty()) { "unexpected '$c' at $start" } }
-            }
-        }
-    }
-
-    private fun str(): String {
-        i++ // opening quote
-        val b = StringBuilder()
-        while (s[i] != '"') {
-            if (s[i] == '\\') {
-                i++
-                when (s[i]) {
-                    'n' -> b.append('\n')
-                    't' -> b.append('\t')
-                    'r' -> b.append('\r')
-                    'u' -> {
-                        b.append(s.substring(i + 1, i + 5).toInt(16).toChar())
-                        i += 4
-                    }
-                    else -> b.append(s[i])
-                }
-            } else {
-                b.append(s[i])
-            }
-            i++
-        }
-        i++
-        return b.toString()
-    }
-
-    companion object {
-        fun parse(text: String): Any? = JsonValue(text).value()
-    }
+/** The fuzzingserver's index holds no cases for [agent]: nothing ran, which is not a pass. */
+internal class NoCasesRecorded(
+    val agent: String,
+    val index: String,
+) : AssertionError() {
+    override fun toString(): String = "NoCasesRecorded($agent, $index)"
 }
