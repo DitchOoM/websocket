@@ -1,65 +1,22 @@
 ---
 id: compression
 title: Compression
-sidebar_position: 3
+sidebar_position: 2
 ---
 
 # Compression
 
-The library supports the `permessage-deflate` WebSocket extension (RFC 7692) for compressing messages.
-
-## Enabling Compression
+permessage-deflate (RFC 7692) is offered in the upgrade request:
 
 ```kotlin
-val options = WebSocketConnectionOptions(
-    name = "example.com",
-    port = 443,
-    tls = true,
-    requestCompression = true,
-)
+val request = WsRequest("echo.example.com", "/chat").withCompression(PerMessageDeflate.Default)
 ```
 
-The client will include `Sec-WebSocket-Extensions: permessage-deflate` in the handshake. Compression is only active if the server agrees.
+The server's answer decides whether it is used. `PerMessageDeflate` is built from `Default` (level 6, context takeover both
+ways) with `withLevel(1..9)`, `withClient(Takeover.Reset)` and `withServer(Takeover.Reset)`; `Takeover.Reset` offers
+`client_no_context_takeover` / `server_no_context_takeover`, which costs memory only while a message is in flight.
 
-## Compression Options
+The JVM and Android deflate with a 15-bit window and never offer `client_max_window_bits`; Apple, Linux and Node.js use
+zlib and can narrow the window the server asks for. Inflating handles any window.
 
-Fine-tune compression behavior with `CompressionOptions`:
-
-```kotlin
-val options = WebSocketConnectionOptions(
-    name = "example.com",
-    requestCompression = true,
-    compressionOptions = CompressionOptions(
-        clientNoContextTakeover = true,   // Reset compressor per message
-        serverNoContextTakeover = true,   // Request server reset per message
-        serverMaxWindowBits = 15,         // Server decompression window (0 = default)
-        clientMaxWindowBits = 15,         // Client compression window (0 = default)
-    ),
-)
-```
-
-## Context Takeover
-
-Context takeover allows the compressor to maintain its LZ77 sliding window across messages, improving compression ratio for related messages. When disabled (`noContextTakeover = true`), each message is compressed independently.
-
-**Trade-off**: Context takeover gives better compression but uses more memory and requires both sides to process messages in order.
-
-## Platform Capabilities
-
-Not all platforms support all compression features:
-
-| Platform | Custom Window Bits | Context Takeover |
-|----------|-------------------|------------------|
-| Linux K/N | Yes | Yes |
-| JVM/Android | No (hardcoded 15) | Yes |
-| Apple | No | Yes |
-| JS (Node.js) | No | No |
-| JS (Browser) | N/A (browser handles compression) | N/A |
-
-## How It Works
-
-1. **Handshake**: Client offers `permessage-deflate` with configured parameters
-2. **Negotiation**: Server may accept, modify, or reject the extension
-3. **Compression**: Outgoing messages are deflated before framing
-4. **Decompression**: Incoming compressed messages are inflated after frame reassembly
-5. **Sync flush**: Each compressed message ends with the sync flush marker (`0x00 0x00 0xFF 0xFF`) per RFC 7692
+In a browser the platform negotiates compression itself and `withCompression` has no effect.
