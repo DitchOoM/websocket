@@ -9,13 +9,16 @@ internal fun bytesOf(
     input: ReadBuffer,
     n: Int,
 ): Uint8Array {
-    val own = input as? JsBuffer
-    if (own != null) {
-        val b = own.buffer
-        return Uint8Array(b.buffer, b.byteOffset + input.position(), n)
+    when (input) {
+        is JsBuffer -> {
+            val b = input.buffer
+            return Uint8Array(b.buffer, b.byteOffset + input.position(), n)
+        }
+        else -> {
+            val copy = Uint8Array(n)
+            val at = input.position()
+            for (i in 0 until n) copy.asDynamic()[i] = input[at + i].toInt() and 0xFF
+            return copy
+        }
     }
-    val copy = Uint8Array(n)
-    val at = input.position()
-    for (i in 0 until n) copy.asDynamic()[i] = input[at + i].toInt() and 0xFF
-    return copy
 }

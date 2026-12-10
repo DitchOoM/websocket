@@ -29,11 +29,13 @@ import com.ditchoom.sansio.Want
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.time.Duration.Companion.nanoseconds
@@ -64,11 +66,15 @@ internal class PushTransport(
     override suspend fun run(session: Driven): Failure {
         val events = Channel<Event>(Channel.UNLIMITED)
         val held = AtomicLong(0)
-        val up = withTimeoutOrNull(request.handshakeWithin) { connector.open(Arrivals(events, held, limits)) }
+        val up =
+            try {
+                withTimeout(request.handshakeWithin) { connector.open(Arrivals(events, held, limits)) }
+            } catch (_: TimeoutCancellationException) {
+                return WsDialFailure.Unanswered
+            }
         return when (up) {
-            null -> WsDialFailure.Unanswered
             PushOpen.Refused -> WsDialFailure.Refused
-            is PushOpen.Up -> PushLane(up.link, events, held, request, codes, limits, sendable).run(session)
+            is PushOpen.Up -> PushLane(session, up.link, events, held, request, codes, limits, sendable).run()
         }
     }
 
@@ -195,7 +201,16 @@ private class KindLayer(
     }
 }
 
-private enum class Phase { Open, CloseSent, Over }
+/** The lane's life: open, our close sent, or over with its end. */
+private sealed interface Phase {
+    object Open : Phase
+
+    object CloseSent : Phase
+
+    class Over(
+        val end: End,
+    ) : Phase
+}
 
 /** The machine's answer to its input: offered, held until its next flush, or stopped for good. */
 private enum class Input { Open, Held, Stopped }
@@ -229,6 +244,7 @@ internal class PushReadPastOffered(
 ) : IllegalStateException()
 
 private class PushLane(
+    session: Driven,
     private val link: PushLink,
     private val events: Channel<Event>,
     private val held: AtomicLong,
@@ -241,10 +257,9 @@ private class PushLane(
     private val wake = LaneWake { events.trySend(Event.Wake) }
     private val pending = ArrayDeque<Event.Message>()
     private val staging: PlatformBuffer = BufferFactory.Default.allocate(STAGING_BYTES)
-    private lateinit var driven: Driven
-    private lateinit var result: End
+    private val driven = session.under(Carrier { above, _ -> layer.also { it.above = above } })
 
-    private var phase = Phase.Open
+    private var phase: Phase = Phase.Open
     private var input = Input.Open
     private var ours = Ours.Open
     private var tail: Tail = Tail.Open
@@ -256,24 +271,27 @@ private class PushLane(
     private var armedAt = NEVER
     private var flushedAt = Nanos(0)
 
-    suspend fun run(session: Driven): End {
-        driven = session.under(Carrier { above, _ -> layer.also { it.above = above } })
+    suspend fun run(): End {
         val timers = CoroutineScope(currentCoroutineContext() + Job())
         try {
             driven.opened(LinkInfo.ByteStream, wake, PushClock.now())
             turn()
-            while (phase != Phase.Over) {
-                arm(timers)
-                take(events.receive())
-                while (true) take(events.tryReceive().getOrNull() ?: break)
-                turn()
+            while (true) {
+                when (val now = phase) {
+                    is Phase.Over -> return now.end
+                    else -> {
+                        arm(timers)
+                        take(events.receive())
+                        while (true) take(events.tryReceive().getOrNull() ?: break)
+                        turn()
+                    }
+                }
             }
-            return result
         } catch (e: Throwable) {
-            if (phase != Phase.Over) endWith(if (e is CancellationException) End.WeFinished else End.Threw(e))
+            if (phase !is Phase.Over) endWith(if (e is CancellationException) End.WeFinished else End.Threw(e))
             throw e
         } finally {
-            timers.coroutineContext[Job]!!.cancel()
+            timers.cancel()
             link.drop()
         }
     }
@@ -292,15 +310,15 @@ private class PushLane(
 
     private fun turn() {
         var rounds = 0
-        while (phase != Phase.Over) {
+        while (phase !is Phase.Over) {
             val now = PushClock.now()
             offer(now)
-            if (phase == Phase.Over) return
+            if (phase is Phase.Over) return
             val again = flush(now)
-            if (phase == Phase.Over) return
+            if (phase is Phase.Over) return
             if (!again || ++rounds > MAX_ROUNDS) break
         }
-        if (phase == Phase.Over) return
+        if (phase is Phase.Over) return
         val now = PushClock.now()
         if (pending.isEmpty() || input == Input.Stopped) settle(now)
         if (phase == Phase.CloseSent && now.raw >= closeDeadline) endWith(End.Lost(WsLoss.CloseTimedOut), now)
@@ -331,7 +349,7 @@ private class PushLane(
     private val lent = Lent()
 
     private fun offer(now: Nanos) {
-        while (phase != Phase.Over && input == Input.Open) {
+        while (phase !is Phase.Over && input == Input.Open) {
             val msg = pending.firstOrNull() ?: return
             lent.msg = msg
             layer.receiving = msg.kind
@@ -401,13 +419,13 @@ private class PushLane(
                 endWith(End.WeReset(code), now)
             },
         )
-        if (phase != Phase.Over && ours == Ours.FinishOwed) {
+        if (phase !is Phase.Over && ours == Ours.FinishOwed) {
             ours = Ours.Finished
             phase = Phase.CloseSent
             closeDeadline = now.raw + request.closeWithin.inWholeNanoseconds
             link.close(layer.closeCode, layer.closeReason)
         }
-        return again && phase != Phase.Over
+        return again && phase !is Phase.Over
     }
 
     private fun boundaryEachFlush(): Boolean = request.boundary == WsBoundary.EachFlush
@@ -416,9 +434,8 @@ private class PushLane(
         end: End,
         now: Nanos = PushClock.now(),
     ) {
-        if (phase == Phase.Over) return
-        phase = Phase.Over
-        result = end
+        if (phase is Phase.Over) return
+        phase = Phase.Over(end)
         discardAll()
         driven.onEnd(end, now)
     }
