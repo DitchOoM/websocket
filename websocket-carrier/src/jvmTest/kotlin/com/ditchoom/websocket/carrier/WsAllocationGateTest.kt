@@ -134,6 +134,47 @@ class WsAllocationGateTest {
     }
 
     @Test
+    fun largeMessageIsParsedInPlaceAndAllocatesNothing() {
+        // 64 KiB offered straight from the lent bytes: no copy of the payload, so no allocation, whatever its size.
+        val payload = ByteArray(64 * 1024) { (it * 31).toByte() }
+        val (h, quiet) = open(WsCompression.Off, "", bytes(ByteArray(8)))
+        val frame = bytes(serverFrame(2, payload))
+        assertEquals(0.0, bytesPerMessage(h, frame), "B per message, 64 KiB in one read")
+        check(quiet.received > 0)
+        h.assertNothingKept()
+    }
+
+    @Test
+    fun largeMessageCutAcrossReadsAllocatesNothing() {
+        // The cut inside the header and inside the payload: the unread tail stays with the link, nothing is copied.
+        val payload = ByteArray(64 * 1024) { (it * 31).toByte() }
+        val (h, _) = open(WsCompression.Off, "", bytes(ByteArray(8)))
+        val wire = serverFrame(2, payload)
+        for (cut in intArrayOf(1, 7, 20_000)) {
+            val head = bytes(wire.copyOfRange(0, cut))
+            val tail = bytes(wire.copyOfRange(cut, wire.size))
+
+            fun once() {
+                head.position(0)
+                tail.position(0)
+                h.feed(head)
+                h.feed(tail)
+                h.room(1 shl 20)
+                h.discardOutput()
+            }
+            repeat(WARMUP) { once() }
+            var least = Long.MAX_VALUE
+            val self = Thread.currentThread().threadId()
+            repeat(ROUNDS) {
+                val before = threads.getThreadAllocatedBytes(self)
+                repeat(PER_ROUND) { once() }
+                least = minOf(least, threads.getThreadAllocatedBytes(self) - before)
+            }
+            assertEquals(0L, least / PER_ROUND, "B per message, 64 KiB cut at $cut")
+        }
+    }
+
+    @Test
     fun fragmentedMessageAllocatesNothing() {
         val payload = ByteArray(1024) { (it * 31).toByte() }
         val (h, _) = open(WsCompression.Off, "", bytes(payload))
