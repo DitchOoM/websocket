@@ -1,18 +1,12 @@
 name: "Autobahn Conformance"
 
-# Runs the RFC 6455 Autobahn conformance suite (AutobahnCase*) for every platform as an
-# independent, parallel job so one slow/failing target doesn't serialize the rest.
+# The RFC 6455 Autobahn fuzzingserver against the WebSocket carrier (WebSocket.connect), on the JVM.
+# AutobahnClientTest echoes every case (1..count), then reads the fuzzingserver's own verdict per case and fails
+# on anything but OK / NON-STRICT / INFORMATIONAL (UNIMPLEMENTED is listed, not failed). It runs twice: with the
+# default permessage-deflate (context takeover kept) and with AUTOBAHN_TAKEOVER=reset (no takeover both ways).
 #
-# Two execution models (chosen per platform):
-#   * Gradle jobs (JVM, JS-Node, JS-Browser, Android): `<task> -PintegrationTests` — the
-#     build auto-starts the fuzzingserver (AutobahnDockerTask) and validates the platform's agent
-#     via a `finalizedBy validateAutobahnResults<Platform>` finalizer.
-#   * Native jobs (Linux x64/arm64): the test binary is compiled ONCE in `build-native`, uploaded,
-#     then each arch job downloads the kexe, starts the fuzzingserver, runs only Autobahn cases,
-#     and validates with .github/scripts/validate_autobahn.py. Apple (macOS arm64) builds and runs
-#     its kexe on one runner against a natively installed fuzzingserver (no VM or container).
-#
-# Every job uploads its fuzzingserver report (.docker/reports/clients) as an artifact.
+# Only the JVM leg exists. The old stack's legs (JS Node, JS browser, Linux x64/arm64 native, macOS native,
+# Android emulator) drove the deleted client and are not ported; the carrier's unit tests cover those targets.
 
 on:
   pull_request:
@@ -28,22 +22,20 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Only the RFC conformance cases (categories 1-13). AutobahnStress* is factory-matrix coverage
-  # whose pass/fail is judged by the JUnit assertion, not per-case fuzzingserver validation.
-  AUTOBAHN_FILTER: "com.ditchoom.websocket.AutobahnCase*"
-  # Every leg builds the in-repo multi-arch testsuite image (.docker/autobahn) natively in-job
-  # (buildx + GHA layer cache → ~30-60s warm) instead of pulling the amd64-only
-  # crossbario/autobahn-testsuite from Docker Hub. This keeps arm64 runners QEMU-free, makes the
-  # suite hermetic (a PR changing .docker/autobahn is tested against its own image), and avoids
-  # depending on GHCR package visibility. start_fuzzingserver.sh + AutobahnDockerTask read this.
+  # The in-repo multi-arch testsuite image (.docker/autobahn), built in the job: hermetic, no Docker Hub amd64-only pull.
   AUTOBAHN_IMAGE: autobahn-testsuite:local
+  AUTOBAHN_HOST: 127.0.0.1
+  AUTOBAHN_REPORTS_DIR: ${{ github.workspace }}/.docker/reports
 
 jobs:
-  # ----------------------------------------------------------------------------- Gradle: JVM / JS
   jvm:
-    name: "JVM"
+    name: "JVM (${{ matrix.takeover }} takeover)"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        takeover: [kept, reset]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -60,447 +52,27 @@ jobs:
           tags: autobahn-testsuite:local
           cache-from: type=gha,scope=autobahn-image-${{ runner.arch }}
           cache-to: type=gha,mode=max,scope=autobahn-image-${{ runner.arch }}
+      - name: Start fuzzingserver
+        run: bash .github/scripts/start_fuzzingserver.sh
       - name: Run Autobahn (JVM)
-        # Root task only (leading ':'): the Autobahn suites live in the root module. An unqualified
-        # task also runs :websocket-tcp:jvmTest, whose tests never match the filter — Gradle then
-        # fails that task with "No tests found for given includes".
-        run: ./gradlew :jvmTest -PintegrationTests --tests "$AUTOBAHN_FILTER" --no-build-cache
+        env:
+          AUTOBAHN_TAKEOVER: ${{ matrix.takeover }}
+        run: ./gradlew jvmTest -PintegrationTests --tests 'com.ditchoom.websocket.AutobahnClientTest' --no-build-cache
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: autobahn-report-jvm
+          name: autobahn-report-jvm-${{ matrix.takeover }}
           path: .docker/reports/clients
           retention-days: 7
-      # On failure, upload post-mortem traces: heap dumps (incl. direct-buffer OOM), JVM crash logs,
-      # and the full test reports (stdout has the per-case trace + any OOM stack).
       - name: Upload JVM diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: autobahn-jvm-diagnostics
+          name: autobahn-jvm-${{ matrix.takeover }}-diagnostics
           path: |
-            **/build/oom-dumps/**
             **/build/reports/tests/**
             **/build/test-results/**
             **/hs_err_pid*.log
-            **/hs_err_pid*.mdmp
-          retention-days: 7
-          if-no-files-found: ignore
-
-  js-node:
-    name: "JS (Node)"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '21'
-          cache: gradle
-      - uses: docker/setup-buildx-action@v3
-      - name: Build Autobahn testsuite image (native arch)
-        uses: docker/build-push-action@v6
-        with:
-          context: .docker/autobahn
-          load: true
-          tags: autobahn-testsuite:local
-          cache-from: type=gha,scope=autobahn-image-${{ runner.arch }}
-          cache-to: type=gha,mode=max,scope=autobahn-image-${{ runner.arch }}
-      - name: Run Autobahn (jsNode)
-        # Dump a V8 heap snapshot if Node approaches its heap limit, for post-mortem of a JS OOM.
-        env:
-          NODE_OPTIONS: --heapsnapshot-near-heap-limit=2
-        # Root task only — see the JVM job's comment.
-        run: ./gradlew :jsNodeTest -PintegrationTests --tests "$AUTOBAHN_FILTER" --no-build-cache
-      - name: Upload report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-report-jsnode
-          path: .docker/reports/clients
-          retention-days: 7
-      # On failure: test reports (per-test stdout holds the JS error/stack) + any V8 heap snapshot.
-      - name: Upload JS (Node) diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-jsnode-diagnostics
-          path: |
-            **/build/reports/tests/**
-            **/build/test-results/**
-            **/*.heapsnapshot
-          retention-days: 7
-          if-no-files-found: ignore
-
-  js-browser:
-    name: "JS (Browser)"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    # Non-blocking for now: --tests AutobahnCase* bypasses the build's per-case browser exclusions
-    # (browser can't reach some cases — reserved close codes, window-bits control). Conformance for
-    # the reachable cases passes; the JUnit task fails on the unreachable ones. Harden in follow-up.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '21'
-          cache: gradle
-      - uses: browser-actions/setup-chrome@v1
-      - uses: docker/setup-buildx-action@v3
-      - name: Build Autobahn testsuite image (native arch)
-        uses: docker/build-push-action@v6
-        with:
-          context: .docker/autobahn
-          load: true
-          tags: autobahn-testsuite:local
-          cache-from: type=gha,scope=autobahn-image-${{ runner.arch }}
-          cache-to: type=gha,mode=max,scope=autobahn-image-${{ runner.arch }}
-      - name: Run Autobahn (jsBrowser)
-        # Root task only — see the JVM job's comment.
-        run: ./gradlew :jsBrowserTest -PintegrationTests --tests "$AUTOBAHN_FILTER" --no-build-cache
-      - name: Upload report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-report-jsbrowser
-          path: .docker/reports/clients
-          retention-days: 7
-      # On failure: test reports capture the Karma/ChromeHeadless console output + failure stacks.
-      - name: Upload JS (Browser) diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-jsbrowser-diagnostics
-          path: |
-            **/build/reports/tests/**
-            **/build/test-results/**
-            **/build/reports/karma/**
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # -------------------------------------------------------- Native: compile once, run per arch
-  build-native:
-    name: "Build native test binaries"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '21'
-          cache: gradle
-      - name: Cache Konan
-        uses: actions/cache@v4
-        with:
-          path: ~/.konan
-          key: konan-linux-${{ hashFiles('gradle/libs.versions.toml') }}
-          restore-keys: konan-linux-
-      - name: Link Linux test binaries
-        run: ./gradlew linkDebugTestLinuxX64 linkDebugTestLinuxArm64 --no-build-cache
-      - name: Upload linuxX64 kexe
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-binary-linuxX64
-          path: build/bin/linuxX64/debugTest/test.kexe
-          retention-days: 1
-      - name: Upload linuxArm64 kexe
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-binary-linuxArm64
-          path: build/bin/linuxArm64/debugTest/test.kexe
-          retention-days: 1
-
-  linux-x64:
-    name: "Linux x64 (native)"
-    needs: build-native
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4   # for .docker/config + validation scripts
-      - name: Download test binary
-        uses: actions/download-artifact@v4
-        with:
-          name: test-binary-linuxX64
-      - uses: docker/setup-buildx-action@v3
-      - name: Build Autobahn testsuite image (native arch)
-        uses: docker/build-push-action@v6
-        with:
-          context: .docker/autobahn
-          load: true
-          tags: autobahn-testsuite:local
-          cache-from: type=gha,scope=autobahn-image-${{ runner.arch }}
-          cache-to: type=gha,mode=max,scope=autobahn-image-${{ runner.arch }}
-      - name: Start fuzzingserver
-        run: bash .github/scripts/start_fuzzingserver.sh
-      - name: Run Autobahn (linuxX64)
-        run: |
-          mkdir -p native-diagnostics
-          ulimit -c unlimited
-          # Route core dumps next to the binary so a native crash (SIGSEGV/SIGABRT/OOM) is uploadable.
-          sudo sysctl -w kernel.core_pattern="$PWD/native-diagnostics/core.%e.%p" >/dev/null 2>&1 || true
-          chmod +x test.kexe
-          # Tee stderr — Kotlin/Native prints the crash backtrace there — into an artifact file.
-          set -o pipefail
-          ./test.kexe "--ktest_gradle_filter=$AUTOBAHN_FILTER" 2>&1 | tee native-diagnostics/output.txt
-      - name: Validate results
-        run: python3 .github/scripts/validate_autobahn.py LinuxX64
-      - name: Upload report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-report-linuxx64
-          path: .docker/reports/clients
-          retention-days: 7
-      - name: Upload Linux x64 diagnostics (backtrace / core dump)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-linuxx64-diagnostics
-          path: native-diagnostics
-          retention-days: 7
-          if-no-files-found: ignore
-
-  linux-arm64:
-    name: "Linux arm64 (native)"
-    needs: build-native
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
-    # Both the test binary AND the fuzzingserver (in-repo multi-arch image) now run natively —
-    # no QEMU. Kept non-blocking until the native-image path has a few green runs; then flip.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - name: Download test binary
-        uses: actions/download-artifact@v4
-        with:
-          name: test-binary-linuxArm64
-      - uses: docker/setup-buildx-action@v3
-      - name: Build Autobahn testsuite image (native arm64)
-        uses: docker/build-push-action@v6
-        with:
-          context: .docker/autobahn
-          load: true
-          tags: autobahn-testsuite:local
-          cache-from: type=gha,scope=autobahn-image-${{ runner.arch }}
-          cache-to: type=gha,mode=max,scope=autobahn-image-${{ runner.arch }}
-      - name: Start fuzzingserver
-        run: bash .github/scripts/start_fuzzingserver.sh
-      - name: Run Autobahn (linuxArm64)
-        run: |
-          mkdir -p native-diagnostics
-          ulimit -c unlimited
-          sudo sysctl -w kernel.core_pattern="$PWD/native-diagnostics/core.%e.%p" >/dev/null 2>&1 || true
-          chmod +x test.kexe
-          set -o pipefail
-          ./test.kexe "--ktest_gradle_filter=$AUTOBAHN_FILTER" 2>&1 | tee native-diagnostics/output.txt
-      # linuxArm64 shares src/linuxTest, so it reports under the same "LinuxX64" agent name.
-      - name: Validate results
-        run: python3 .github/scripts/validate_autobahn.py LinuxX64
-      - name: Upload report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-report-linuxarm64
-          path: .docker/reports/clients
-          retention-days: 7
-      - name: Upload Linux arm64 diagnostics (backtrace / core dump)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-linuxarm64-diagnostics
-          path: native-diagnostics
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # ----------------------------------------------------------------------------------- Apple
-  # No VM/container: the fuzzingserver runs natively on the arm64 runner (CPython 2.7.18 built by
-  # .github/scripts/setup_autobahn_native.sh, cached), and the macosArm64 kexe is built and run on
-  # the same runner against it over localhost.
-  apple-arm64-native:
-    name: "Apple (macOS arm64, native)"
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: Locate native testsuite prefix
-        run: echo "AUTOBAHN_PY27=$HOME/autobahn-py27" >> "$GITHUB_ENV"
-      # The install's C extensions link its bundled OpenSSL by absolute path, so it is cached
-      # (and must be restored) at the same fixed prefix. Explicit restore/save so a cold build is
-      # kept even if the suite later fails or times out.
-      - name: Restore native Autobahn testsuite cache
-        id: autobahn-py27-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/autobahn-py27
-          key: autobahn-py27-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.docker/autobahn/requirements.txt', '.github/scripts/setup_autobahn_native.sh') }}
-      - name: Build native Autobahn testsuite (CPython 2.7.18)
-        id: build-py27
-        if: steps.autobahn-py27-cache.outputs.cache-hit != 'true'
-        run: bash .github/scripts/setup_autobahn_native.sh "$AUTOBAHN_PY27"
-      - name: Save native Autobahn testsuite cache
-        if: always() && steps.build-py27.outcome == 'success'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/autobahn-py27
-          key: autobahn-py27-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.docker/autobahn/requirements.txt', '.github/scripts/setup_autobahn_native.sh') }}
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '21'
-          cache: gradle
-      - name: Cache Konan
-        uses: actions/cache@v4
-        with:
-          path: ~/.konan
-          key: konan-macos-${{ hashFiles('gradle/libs.versions.toml') }}
-          restore-keys: konan-macos-
-      - name: Link macosArm64 test binary
-        run: ./gradlew linkDebugTestMacosArm64 --no-build-cache
-      - name: Start fuzzingserver (native)
-        run: |
-          mkdir -p .docker/reports/clients
-          # Run from .docker so the config's relative outdir (./reports/clients) lands in
-          # .docker/reports/clients — the same place the container bind-mount puts it.
-          cd .docker
-          nohup "$AUTOBAHN_PY27/bin/wstest" -m fuzzingserver -s config/fuzzingserver.json \
-            > reports/fuzzingserver.log 2>&1 &
-          for _ in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' http://localhost:9001 || echo 000)
-            case "$code" in
-              2??|3??|4??) echo "fuzzingserver is ready (HTTP $code)"; exit 0 ;;
-            esac
-            sleep 1
-          done
-          echo "fuzzingserver did not become ready" >&2
-          cat reports/fuzzingserver.log >&2
-          exit 1
-      - name: Run Autobahn (macosArm64)
-        run: ./build/bin/macosArm64/debugTest/test.kexe "--ktest_gradle_filter=$AUTOBAHN_FILTER"
-      - name: Validate results (macOS agent)
-        env:
-          AUTOBAHN_REPORTS_DIR: .docker/reports
-        run: python3 .github/scripts/validate_autobahn.py macOS
-      - name: Upload report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-report-apple-arm64-native
-          path: |
-            .docker/reports/clients
-            .docker/reports/fuzzingserver.log
-          retention-days: 7
-      - name: Upload Apple arm64 diagnostics (core dumps)
-        if: failure()
-        run: |
-          mkdir -p apple-diagnostics
-          sudo cp /cores/* apple-diagnostics/ 2>/dev/null || true
-      - name: Upload Apple arm64 diagnostics artifact
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-apple-arm64-native-diagnostics
-          path: apple-diagnostics
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # ---------------------------------------------------------------------------------- Android
-  # Emulator on an ubuntu runner (Docker is native here). connectedDebugAndroidTest is wired to
-  # start the fuzzingserver, adb-reverse :9001, and validate the "Android" agent. The instrumented
-  # build raises minSdk to 34 (-PinstrumentedTestsMinSdk34, so D8 emits a dex version allowing spaces
-  # in Kotlin backtick test names), so the emulator API must be >= 34 to be a compatible device.
-  android:
-    name: "Android (emulator)"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    # Non-blocking: emulator + instrumented-manifest setup still being shaken out. Follow-up.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '21'
-          cache: gradle
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: docker/setup-buildx-action@v3
-      - name: Build Autobahn testsuite image (native arch)
-        uses: docker/build-push-action@v6
-        with:
-          context: .docker/autobahn
-          load: true
-          tags: autobahn-testsuite:local
-          cache-from: type=gha,scope=autobahn-image-${{ runner.arch }}
-          cache-to: type=gha,mode=max,scope=autobahn-image-${{ runner.arch }}
-      - name: Run Autobahn (Android emulator)
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: default
-          # API 34+ ships no 32-bit x86 system image — only x86_64.
-          arch: x86_64
-          # Cap userdata so the emulator doesn't FATAL "not enough space" at launch (API 34's default
-          # userdata partition is large). Mirrors DitchOoM/socket's proven android_integration config.
-          disk-size: 4096M
-          force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          # Root task only (leading ':'): the Autobahn instrumented tests live in the root module's
-          # androidInstrumentedTest. -PinstrumentedTestsMinSdk34 raises the root minSdk to 34; the
-          # unqualified task would also run :websocket-tcp:, whose androidTest stays at minSdk 23 and
-          # fails the manifest merge against the (34) root library.
-          #
-          # Scope to the Autobahn conformance suite, matching the other legs' `--tests AutobahnCase*`.
-          # connectedAndroidTest ignores Gradle's `--tests` glob, so exclude the non-Autobahn
-          # integration classes via the instrumentation runner's notClass arg: PublicWssValidationTest
-          # hits flaky public endpoints (echo.websocket.org/hivemq); WebSocketTests targets 127.0.0.1,
-          # which on the emulator is the device itself (only :9001 is adb-reversed to the fuzzingserver).
-          script: |
-            set +e
-            # STREAM logcat to a file BEFORE the tests run — do NOT rely on a post-mortem `logcat -d`.
-            # A process-wide OOM (the case-9 read-buffer-pool OOM) crashes the instrumented app on a
-            # background dispatcher and the runner tears the emulator down ~1s after BUILD FAILED, so a
-            # post-run dump races the teardown and can capture nothing (an earlier run uploaded an EMPTY
-            # diagnostics artifact for exactly this reason). A background stream started up front already
-            # holds the ART OOM stack + `malloc_space fragmentation` detail by the time the crash hits.
-            mkdir -p android-diagnostics
-            adb logcat -c 2>/dev/null || true
-            adb logcat -v threadtime > android-diagnostics/logcat.txt 2>&1 &
-            logcat_pid=$!
-            # NOTE: under AGP 9 this command-line notClass REPLACES the build-script exclusions
-            # (they merged under AGP 8), so the profiling classes must be repeated here — without
-            # them ProfilingTest runs on the emulator and OOMs the managed heap.
-            ./gradlew :connectedDebugAndroidTest -PintegrationTests -PinstrumentedTestsMinSdk34 -Pandroid.testInstrumentationRunnerArguments.notClass=com.ditchoom.websocket.ProfilingTest,com.ditchoom.websocket.TimingProfilingTest,com.ditchoom.websocket.PublicWssValidationTest,com.ditchoom.websocket.WebSocketTests --no-build-cache
-            code=$?
-            # Best-effort post-mortem snapshots (never fail the job on these).
-            adb shell dumpsys meminfo com.ditchoom.websocket.test > android-diagnostics/meminfo.txt 2>&1 || true
-            adb root >/dev/null 2>&1 || true
-            adb pull /data/tombstones android-diagnostics/tombstones 2>/dev/null || true
-            # Preserve gradle's instrumented-test report: it echoes the ART "Logcat of last crash" OOM
-            # stack (how this run's OOM was actually recovered) even if on-device capture came up empty.
-            cp -R build/reports/androidTests android-diagnostics/androidTests-report 2>/dev/null || true
-            kill "$logcat_pid" 2>/dev/null || true
-            exit $code
-      - name: Upload report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-report-android
-          path: .docker/reports/clients
-          retention-days: 7
-      - name: Upload Android diagnostics (logcat / tombstones / meminfo)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autobahn-android-diagnostics
-          path: android-diagnostics
           retention-days: 7
           if-no-files-found: ignore
