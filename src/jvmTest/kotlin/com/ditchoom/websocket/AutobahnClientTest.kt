@@ -1,9 +1,9 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.sansio.Limits
-import com.ditchoom.socket.ClientSocket
-import com.ditchoom.socket.TransportConfig
-import com.ditchoom.socket.tcp.transport
+import com.ditchoom.tcp.ClientSocket
+import com.ditchoom.tcp.transport
+import com.ditchoom.transport.TransportConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull

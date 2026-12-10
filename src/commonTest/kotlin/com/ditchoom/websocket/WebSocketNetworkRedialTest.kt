@@ -27,8 +27,8 @@ import com.ditchoom.sansio.Redial
 import com.ditchoom.sansio.Session
 import com.ditchoom.sansio.Transport
 import com.ditchoom.sansio.Want
-import com.ditchoom.socket.TransportConfig
-import com.ditchoom.socket.network.withNetworkMonitor
+import com.ditchoom.transport.TransportConfig
+import com.ditchoom.transport.network.withNetworkMonitor
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
