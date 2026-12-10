@@ -49,10 +49,10 @@ jobs:
         id: version
         run: echo "version=$(./gradlew -q nextVersion ${{ inputs.gradle-args }})" >> $GITHUB_OUTPUT
 
-      - name: Run JVM / JS / Android tests
+      - name: Run JVM / JS (Node and Chrome) / Android tests
         run: >-
           ./gradlew ktlintCheck
-          jvmTest jsNodeTest testDebugUnitTest
+          jvmTest jsNodeTest jsBrowserTest testDebugUnitTest
           --no-build-cache ${{ inputs.gradle-args }}
 
       - name: Run Linux x64 tests

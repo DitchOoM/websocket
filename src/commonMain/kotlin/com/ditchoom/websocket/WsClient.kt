@@ -5,7 +5,6 @@ import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.managed
 import com.ditchoom.outcome.Busy
 import com.ditchoom.outcome.BusyKind
-import com.ditchoom.outcome.CodeDecoder
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.EndCode
 import com.ditchoom.outcome.Failure
@@ -47,16 +46,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.coroutines.resume
+import kotlin.time.Duration
 
 /**
- * The app-facing client: a [Session] whose machine hands whole messages up and links sends down, run on the carrier
- * stacked over the caller's transport. No reconnect: one connection, one end.
+ * The app-facing client: a [Session] whose machine hands whole messages up and links sends down, run on [link], a
+ * transport that offers the [WsMessages] capability (the WebSocket carrier over a socket, or the browser's own
+ * WebSocket). [closeWithin] bounds the orderly close; [sendable] says which close codes [link] can send. No reconnect:
+ * one connection, one end.
  */
 internal class WsClient(
-    private val below: Transport,
-    private val request: WsRequest,
-    private val codes: CodeDecoder,
+    private val link: Transport,
+    private val closeWithin: Duration,
     limits: Limits,
+    private val sendable: (Int) -> Boolean = ::isSendableCloseCode,
 ) : MachineFactory {
     val inbox = Inbox(limits.maxHeldMessages)
 
@@ -75,7 +77,7 @@ internal class WsClient(
             val runner =
                 launch {
                     try {
-                        inbox.end(session.runOn(WebSocket.over(below, WebSocket.carrier(request, codes, session.limits))).last.asEnd())
+                        inbox.end(session.runOn(link).last.asEnd())
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -90,9 +92,9 @@ internal class WsClient(
                 withContext(NonCancellable) {
                     if (inbox.state.value is StreamState.Open) {
                         closeAs(1000, "")
-                        withTimeoutOrNull(request.closeWithin + request.closeWithin) { inbox.awaitEnd() }
+                        withTimeoutOrNull(closeWithin + closeWithin) { inbox.awaitEnd() }
                     }
-                    session.close(request.closeWithin, EndCode.None)
+                    session.close(closeWithin, EndCode.None)
                     if (inbox.state.value is StreamState.Open) runner.cancel()
                     runner.join()
                     inbox.discardAll()
@@ -132,7 +134,7 @@ internal class WsClient(
         reason: String,
     ): End {
         val raw = code.wire.toInt()
-        if (!isSendableCloseCode(raw)) throw UnsendableCloseCode(raw)
+        if (!sendable(raw)) throw UnsendableCloseCode(raw)
         closeAs(raw, reason)
         return inbox.awaitEnd()
     }

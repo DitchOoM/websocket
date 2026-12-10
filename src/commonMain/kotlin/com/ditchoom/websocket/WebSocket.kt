@@ -119,7 +119,7 @@ public class WebSocket internal constructor(
             codes: CodeDecoder,
             limits: Limits,
             block: suspend CoroutineScope.(WebSocket) -> R,
-        ): R = WsClient(below, request, codes, limits).use(block)
+        ): R = WsClient(over(below, carrier(request, codes, limits)), request.closeWithin, limits).use(block)
     }
 }
 

@@ -1,0 +1,274 @@
+package com.ditchoom.websocket
+
+import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.outcome.End
+import com.ditchoom.outcome.Limit
+import com.ditchoom.sansio.Inlet
+import com.ditchoom.sansio.Limits
+import com.ditchoom.sansio.LinkAttempt
+import com.ditchoom.sansio.Machine
+import com.ditchoom.sansio.MachineFactory
+import com.ditchoom.sansio.Mark
+import com.ditchoom.sansio.Nanos
+import com.ditchoom.sansio.Next
+import com.ditchoom.sansio.Outlet
+import com.ditchoom.sansio.Reconnect
+import com.ditchoom.sansio.Session
+import com.ditchoom.sansio.Want
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/** The push transport over a scripted platform link: the browser's behaviour without a browser. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PushTransportTest {
+    private class Sent(
+        val kind: WsKind,
+        val bytes: ByteArray,
+    )
+
+    private class FakeLink : PushLink {
+        val sent = mutableListOf<Sent>()
+        val closes = mutableListOf<Pair<Int, String>>()
+        var closedWithoutCode = 0
+        var dropped = 0
+        override var bufferedAmount: Long = 0
+
+        override fun send(
+            kind: WsKind,
+            bytes: ReadBuffer,
+        ) {
+            sent += Sent(kind, bytes.toBytes())
+        }
+
+        override fun close(
+            code: Int,
+            reason: String,
+        ) {
+            closes += code to reason
+        }
+
+        override fun closeWithoutCode() {
+            closedWithoutCode++
+        }
+
+        override fun drop() {
+            dropped++
+        }
+    }
+
+    private class FakeConnector(
+        private val answer: (FakeLink) -> PushOpen = { PushOpen.Up(it) },
+    ) : PushConnector {
+        val link = FakeLink()
+        lateinit var listener: PushListener
+
+        override suspend fun open(listener: PushListener): PushOpen {
+            this.listener = listener
+            return answer(link)
+        }
+
+        fun text(text: String) = listener.message(WsKind.Text, text.encodeToByteArray().buffer())
+
+        fun binary(vararg bytes: Byte) = listener.message(WsKind.Binary, bytes.buffer())
+    }
+
+    private val request = WsRequest("example.com", "/echo")
+
+    private fun transport(
+        connector: PushConnector,
+        limits: Limits = Limits.Default,
+        request: WsRequest = this.request,
+    ) = PushTransport(connector, request, WsCloseCode.Decoder, limits) { it == 1000 || it in 3000..4999 }
+
+    private fun client(
+        connector: PushConnector,
+        limits: Limits = Limits.Default,
+    ) = WsClient(transport(connector, limits), request.closeWithin, limits) { it == 1000 || it in 3000..4999 }
+
+    @Test
+    fun textAndBinaryKeepTheirKindInBothDirections() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                connector.text("hello")
+                connector.binary(1, 2, 3)
+                assertEquals(WsKind.Text to "hello", ws.receive { it.kind to it.text() }.message())
+                val bin = ws.receive { it.kind to it.bytes.toBytes().toList() }.message()
+                assertEquals(WsKind.Binary to listOf<Byte>(1, 2, 3), bin)
+                ws.send("out")
+                ws.send(byteArrayOf(9, 8).buffer(), WsKind.Binary)
+                assertEquals(listOf(WsKind.Text, WsKind.Binary), connector.link.sent.map { it.kind })
+                assertEquals(
+                    "out",
+                    connector.link.sent[0]
+                        .bytes
+                        .decodeToString(),
+                )
+                assertContentEquals(byteArrayOf(9, 8), connector.link.sent[1].bytes)
+            }
+        }
+
+    @Test
+    fun aPeerCloseEndsTheStreamWithItsCodeAndReason() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                connector.listener.closed(4001, "bye")
+                val end = ws.receive { it.text() }.ended()
+                val closed = assertIs<End.PeerClosed>(end, "$end")
+                assertEquals(4001L, closed.code.let { (it as com.ditchoom.outcome.WireCode).wire })
+                assertEquals("Text(bye)", closed.reason.toString())
+            }
+        }
+
+    @Test
+    fun ourCloseGoesOutWithCodeAndReasonAndEndsWhenThePlatformReportsIt() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                var ended: End? = null
+                val closing = launch { ended = ws.close(WsCloseCode.Normal, "done") }
+                assertEquals(listOf(1000 to "done"), connector.link.closes)
+                connector.listener.closed(1000, "done")
+                closing.join()
+                assertIs<End.WeClosed>(ended)
+            }
+        }
+
+    @Test
+    fun aCodeThePlatformCannotSendIsRefusedBeforeAnythingGoesOut() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                assertFailsWith<UnsendableCloseCode> { ws.close(WsCloseCode.GoingAway, "") }
+                assertTrue(connector.link.closes.isEmpty())
+            }
+        }
+
+    @Test
+    fun heldBytesPastTheBoundEndTheLinkWithOverrun() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            val limits = Limits.Default.withMaxHeldBytes(100)
+            client(connector, limits).use { ws ->
+                connector.listener.message(WsKind.Binary, ByteArray(60).buffer())
+                connector.listener.message(WsKind.Binary, ByteArray(60).buffer())
+                val got = mutableListOf<Int>()
+                val end = ws.receiveEach { got += it.bytes.remaining() }
+                val overrun = assertIs<End.Overrun>(end, "$end")
+                assertEquals(Limit.HeldBytes, overrun.which)
+                assertEquals(100L, overrun.bound)
+                assertEquals(listOf(60), got, "what arrived before the bound is delivered first")
+                assertEquals(1, connector.link.closedWithoutCode)
+            }
+        }
+
+    @Test
+    fun aReleasedMessageGivesItsBytesBackToTheBound() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            val limits = Limits.Default.withMaxHeldBytes(100)
+            client(connector, limits).use { ws ->
+                repeat(5) {
+                    connector.listener.message(WsKind.Binary, ByteArray(60).buffer())
+                    assertEquals(60, ws.receive { it.bytes.remaining() }.message())
+                }
+            }
+        }
+
+    @Test
+    fun aMessageOverTheMessageBoundEndsTheLinkWithOverrun() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            val limits = Limits.Default.withMaxMessageBytes(10)
+            client(connector, limits).use { ws ->
+                connector.listener.message(WsKind.Binary, ByteArray(11).buffer())
+                val end = ws.receive { it.text() }.ended()
+                assertEquals(Limit.MessageBytes, assertIs<End.Overrun>(end).which)
+            }
+        }
+
+    @Test
+    fun aServerThatCannotBeReachedIsADialFailure() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector { PushOpen.Refused }
+            val packets = Packets(emptyList())
+            val session = Session(OneMachine(packets), Limits.Default, Reconnect.Never)
+            val closed = session.runOn(transport(connector))
+            assertEquals(WsDialFailure.Refused, closed.last)
+        }
+
+    // ── a protocol machine stacked directly on the transport ───────────────────────────────────────────────────────
+
+    @Test
+    fun aMachineOnTheTransportSendsEachCutAsOneBinaryMessageAndGetsEachMessageWhole() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            val packets = Packets(listOf(byteArrayOf(0x10, 0x01), byteArrayOf(0x20, 0x02, 0x00)))
+            val session = Session(OneMachine(packets), Limits.Default, Reconnect.Never)
+            val run = launch { session.runOn(transport(connector)) }
+            assertEquals(listOf(listOf<Byte>(0x10, 0x01), listOf<Byte>(0x20, 0x02, 0x00)), connector.link.sent.map { it.bytes.toList() })
+            assertEquals(listOf(WsKind.Binary, WsKind.Binary), connector.link.sent.map { it.kind })
+            connector.binary(0x30, 0x00)
+            connector.binary(0x40)
+            assertEquals(listOf(listOf<Byte>(0x30, 0x00), listOf<Byte>(0x40)), packets.received.map { it.toList() })
+            connector.listener.closed(1000, "")
+            run.join()
+            assertIs<End.PeerClosed>(packets.ends.single())
+        }
+}
+
+/** A machine that writes each queued packet as one marked unit and records each inbound message. */
+internal class Packets(
+    private val out: List<ByteArray>,
+) : Machine {
+    val received = mutableListOf<ByteArray>()
+    val ends = mutableListOf<com.ditchoom.outcome.Failure>()
+    private var next = 0
+
+    override fun onBytes(
+        input: Inlet,
+        mark: Mark,
+        now: Nanos,
+    ): Want {
+        received += ByteArray(input.bytes.remaining()) { input.bytes.readByte() }
+        return Want.More
+    }
+
+    override fun onFlush(
+        out: Outlet,
+        now: Nanos,
+    ): Next {
+        while (next < this.out.size) {
+            out.buffer().writeBytes(this.out[next++])
+            out.cut(Mark.EndOfMessage)
+        }
+        return Next.Idle
+    }
+
+    override fun onEnd(
+        end: com.ditchoom.outcome.Failure,
+        now: Nanos,
+    ) {
+        ends += end
+    }
+}
+
+internal class OneMachine(
+    private val machine: Machine,
+) : MachineFactory {
+    override fun machine(
+        session: Session,
+        link: LinkAttempt,
+    ): Machine = machine
+
+    override fun verdict(end: com.ditchoom.outcome.Failure): com.ditchoom.outcome.Failure = end
+}

@@ -54,6 +54,15 @@ kotlin {
                 useMocha {
                     timeout = if (project.hasProperty("integrationTests")) "3600s" else "30s"
                 }
+                // The browser tests dial a server the Karma config starts; Node has none.
+                filter.excludeTestsMatching("*BrowserTest*")
+            }
+        }
+        browser {
+            testTask {
+                // Only the tests written for a page: the Node-socket tests of common code cannot run in one.
+                filter.includeTestsMatching("*BrowserTest*")
+                useKarma { useChromeHeadless() }
             }
         }
     }

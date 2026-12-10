@@ -154,6 +154,8 @@ public class WsRequest private constructor(
     public val probeWithin: Duration,
     /** Extra request fields, in order (authorization, origin, cookies). */
     public val fields: List<Pair<FieldName, String>>,
+    /** Whether a browser dials `ws` or `wss`: no transport beneath it says. Ignored where a transport carries the upgrade. */
+    public val scheme: WsScheme,
 ) {
     public constructor(host: String, path: String) :
         this(
@@ -167,32 +169,48 @@ public class WsRequest private constructor(
             5.seconds,
             10.seconds,
             emptyList(),
+            WsScheme.Plain,
         )
 
     /** Offers [protocol] after any offered before. */
     public fun withSubprotocol(protocol: Subprotocol): WsRequest =
-        WsRequest(host, path, subprotocols + protocol, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields)
+        WsRequest(
+            host,
+            path,
+            subprotocols + protocol,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+        )
 
     public fun withCompression(compression: WsCompression): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields)
+        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
 
     public fun withMessages(kind: WsKind): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields)
+        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
 
     public fun withBoundary(boundary: WsBoundary): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields)
+        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
 
     /** @throws WaitOutOfRange when [within] is not positive. */
     public fun withHandshakeWithin(within: Duration): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, positive(within), closeWithin, probeWithin, fields)
+        WsRequest(host, path, subprotocols, compression, kind, boundary, positive(within), closeWithin, probeWithin, fields, scheme)
 
     /** @throws WaitOutOfRange when [within] is not positive. */
     public fun withCloseWithin(within: Duration): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, positive(within), probeWithin, fields)
+        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, positive(within), probeWithin, fields, scheme)
 
     /** @throws WaitOutOfRange when [within] is not positive. */
     public fun withProbeWithin(within: Duration): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, positive(within), fields)
+        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, positive(within), fields, scheme)
+
+    public fun withScheme(scheme: WsScheme): WsRequest =
+        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
 
     /** Adds the request field [name]: [value] after any added before. */
     public fun withField(
@@ -210,6 +228,7 @@ public class WsRequest private constructor(
             closeWithin,
             probeWithin,
             fields + (name to value),
+            scheme,
         )
 
     override fun toString(): String = "WsRequest($host$path, $subprotocols, $compression, $kind, $boundary)"
@@ -219,6 +238,19 @@ public class WsRequest private constructor(
             if (!within.isPositive()) throw WaitOutOfRange(within)
             return within
         }
+    }
+}
+
+/** The URL scheme a browser dials. A closed set. */
+public sealed interface WsScheme {
+    /** `ws`: no TLS. */
+    public object Plain : WsScheme {
+        override fun toString(): String = "WsScheme.Plain"
+    }
+
+    /** `wss`: TLS. */
+    public object Secure : WsScheme {
+        override fun toString(): String = "WsScheme.Secure"
     }
 }
 

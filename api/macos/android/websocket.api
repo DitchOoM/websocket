@@ -272,6 +272,19 @@ public final class com/ditchoom/websocket/WsCompression$Off : com/ditchoom/webso
 	public fun toString ()Ljava/lang/String;
 }
 
+public abstract interface class com/ditchoom/websocket/WsDialFailure : com/ditchoom/outcome/Unavailable {
+}
+
+public final class com/ditchoom/websocket/WsDialFailure$Refused : com/ditchoom/websocket/WsDialFailure {
+	public static final field INSTANCE Lcom/ditchoom/websocket/WsDialFailure$Refused;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/ditchoom/websocket/WsDialFailure$Unanswered : com/ditchoom/websocket/WsDialFailure {
+	public static final field INSTANCE Lcom/ditchoom/websocket/WsDialFailure$Unanswered;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/ditchoom/websocket/WsFrames {
 	public static final field INSTANCE Lcom/ditchoom/websocket/WsFrames;
 	public final fun getClose-Sj986dQ ()I
@@ -343,6 +356,7 @@ public final class com/ditchoom/websocket/WsRequest {
 	public final fun getKind-ut0NA7o ()I
 	public final fun getPath ()Ljava/lang/String;
 	public final fun getProbeWithin-UwyO8pc ()J
+	public final fun getScheme ()Lcom/ditchoom/websocket/WsScheme;
 	public final fun getSubprotocols ()Ljava/util/List;
 	public fun toString ()Ljava/lang/String;
 	public final fun withBoundary-3GEbjoU (I)Lcom/ditchoom/websocket/WsRequest;
@@ -352,7 +366,21 @@ public final class com/ditchoom/websocket/WsRequest {
 	public final fun withHandshakeWithin-LRDsOJo (J)Lcom/ditchoom/websocket/WsRequest;
 	public final fun withMessages-Bv-AQY8 (I)Lcom/ditchoom/websocket/WsRequest;
 	public final fun withProbeWithin-LRDsOJo (J)Lcom/ditchoom/websocket/WsRequest;
+	public final fun withScheme (Lcom/ditchoom/websocket/WsScheme;)Lcom/ditchoom/websocket/WsRequest;
 	public final fun withSubprotocol-Hp1IFC4 (Ljava/lang/String;)Lcom/ditchoom/websocket/WsRequest;
+}
+
+public abstract interface class com/ditchoom/websocket/WsScheme {
+}
+
+public final class com/ditchoom/websocket/WsScheme$Plain : com/ditchoom/websocket/WsScheme {
+	public static final field INSTANCE Lcom/ditchoom/websocket/WsScheme$Plain;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/ditchoom/websocket/WsScheme$Secure : com/ditchoom/websocket/WsScheme {
+	public static final field INSTANCE Lcom/ditchoom/websocket/WsScheme$Secure;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/WsViolation : com/ditchoom/outcome/End$Violated {

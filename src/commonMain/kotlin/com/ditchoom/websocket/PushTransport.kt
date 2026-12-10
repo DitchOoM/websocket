@@ -1,0 +1,562 @@
+package com.ditchoom.websocket
+
+import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.Default
+import com.ditchoom.buffer.PlatformBuffer
+import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.outcome.CodeDecoder
+import com.ditchoom.outcome.End
+import com.ditchoom.outcome.Failure
+import com.ditchoom.outcome.Limit
+import com.ditchoom.outcome.LossKind
+import com.ditchoom.outcome.PeerReason
+import com.ditchoom.sansio.Carrier
+import com.ditchoom.sansio.Clock
+import com.ditchoom.sansio.Credit
+import com.ditchoom.sansio.Driven
+import com.ditchoom.sansio.Inlet
+import com.ditchoom.sansio.Kept
+import com.ditchoom.sansio.LaneWake
+import com.ditchoom.sansio.Limits
+import com.ditchoom.sansio.LinkInfo
+import com.ditchoom.sansio.Machine
+import com.ditchoom.sansio.Mark
+import com.ditchoom.sansio.Nanos
+import com.ditchoom.sansio.Next
+import com.ditchoom.sansio.Outlet
+import com.ditchoom.sansio.Put
+import com.ditchoom.sansio.Want
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.TimeSource
+
+/**
+ * A sans-io [com.ditchoom.sansio.Transport] over a platform WebSocket ([PushLink]): the platform is the link, so there is
+ * no carrier and no framing here. Each inbound message is offered to the machine whole, ending in
+ * `Mark.EndOfMessage`; each outbound `cut` ends one message, and under [WsBoundary.EachFlush] so does the end of a flush.
+ * A unit of the machine never straddles two messages: bytes it leaves unread at a message's end end the link with
+ * [End.Truncated].
+ *
+ * The platform pushes and cannot hold input, so past [Limits.maxHeldBytes] queued or kept, or a message past
+ * [Limits.maxMessageBytes], the link ends with [End.Overrun]. [PushLink.bufferedAmount] is the send room: a body that
+ * would take it past [Limits.maxQueuedSendBytes] is [Put.Full] and the lane looks again shortly.
+ *
+ * The session's machine finds [WsMessages] on this link: the kind of each inbound message and the kind of each send.
+ */
+internal class PushTransport(
+    private val connector: PushConnector,
+    private val request: WsRequest,
+    private val codes: CodeDecoder,
+    private val limits: Limits,
+    private val sendable: (Int) -> Boolean,
+) : com.ditchoom.sansio.Transport {
+    override val clock: Clock get() = PushClock
+
+    override suspend fun run(session: Driven): Failure {
+        val events = Channel<Event>(Channel.UNLIMITED)
+        val held = AtomicLong(0)
+        val up = withTimeoutOrNull(request.handshakeWithin) { connector.open(Arrivals(events, held, limits)) }
+        return when (up) {
+            null -> WsDialFailure.Unanswered
+            PushOpen.Refused -> WsDialFailure.Refused
+            is PushOpen.Up -> PushLane(up.link, events, held, request, codes, limits, sendable).run(session)
+        }
+    }
+
+    override fun toString(): String = "PushTransport($request)"
+}
+
+/** What the lane is told, in order. */
+private sealed interface Event {
+    /** One inbound message, offered whole. [total] bytes are counted held until the machine is done with them. */
+    class Message(
+        val kind: WsKind,
+        val bytes: ReadBuffer,
+        val total: Int,
+    ) : Event {
+        /** Bytes of this message the machine kept: held until each slice is released. */
+        var kept: Int = 0
+    }
+
+    class Overran(
+        val which: Limit,
+        val bound: Long,
+    ) : Event
+
+    class Closed(
+        val code: Int,
+        val reason: String,
+    ) : Event
+
+    /** The lane has something to look at: a released credit. */
+    object Wake : Event
+
+    /** A time the lane asked to be woken at has come. */
+    object Timer : Event
+}
+
+/** The platform's reports as lane events; the held-bytes bound is checked here, where the platform pushes. */
+private class Arrivals(
+    private val events: Channel<Event>,
+    private val held: AtomicLong,
+    private val limits: Limits,
+) : PushListener {
+    override fun message(
+        kind: WsKind,
+        bytes: ReadBuffer,
+    ) {
+        val n = bytes.remaining()
+        if (n > limits.maxMessageBytes) {
+            events.trySend(Event.Overran(Limit.MessageBytes, limits.maxMessageBytes))
+        } else if (held.addAndFetch(n.toLong()) > limits.maxHeldBytes) {
+            events.trySend(Event.Overran(Limit.HeldBytes, limits.maxHeldBytes))
+        } else {
+            events.trySend(Event.Message(kind, bytes, n))
+        }
+    }
+
+    override fun closed(
+        code: Int,
+        reason: String,
+    ) {
+        events.trySend(Event.Closed(code, reason))
+    }
+}
+
+/** The monotonic clock of a push link's lane. */
+internal object PushClock : Clock {
+    private val origin = TimeSource.Monotonic.markNow()
+
+    override fun now(): Nanos = Nanos(origin.elapsedNow().inWholeNanoseconds)
+
+    override suspend fun sleepUntil(time: Nanos) {
+        val wait = time.raw - now().raw
+        if (wait > 0) delay(wait.nanoseconds)
+    }
+}
+
+/** The layer the session's machine finds the [WsMessages] capability on: it passes everything through. */
+private class KindLayer(
+    initial: WsKind,
+    private val sendable: (Int) -> Boolean,
+) : Machine,
+    WsMessages {
+    lateinit var above: Machine
+
+    override var receiving: WsKind = WsKind.Binary
+    var sendKind: WsKind = initial
+        private set
+    var closeCode: Int = 1000
+        private set
+    var closeReason: String = ""
+        private set
+
+    override fun sending(kind: WsKind) {
+        sendKind = kind
+    }
+
+    override fun closeWith(
+        code: Int,
+        reason: String,
+    ) {
+        if (!sendable(code)) throw UnsendableCloseCode(code)
+        closeCode = code
+        closeReason = truncateUtf8(reason, MAX_REASON_BYTES)
+    }
+
+    override fun onBytes(
+        input: Inlet,
+        mark: Mark,
+        now: Nanos,
+    ): Want = above.onBytes(input, mark, now)
+
+    override fun onFlush(
+        out: Outlet,
+        now: Nanos,
+    ): Next = above.onFlush(out, now)
+
+    override fun onEnd(
+        end: Failure,
+        now: Nanos,
+    ) = above.onEnd(end, now)
+
+    private companion object {
+        /** A close frame's reason: 125 bytes of control payload less the 2-byte code. */
+        const val MAX_REASON_BYTES = 123
+    }
+}
+
+private enum class Phase { Open, CloseSent, Over }
+
+/** The machine's answer to its input: offered, held until its next flush, or stopped for good. */
+private enum class Input { Open, Held, Stopped }
+
+/** Our direction: writable, a close owed after this flush, or sent. */
+private enum class Ours { Open, FinishOwed, Finished }
+
+/** What the platform said last, once the messages before it were offered. */
+private sealed interface Tail {
+    object Open : Tail
+
+    class Closed(
+        val code: Int,
+        val reason: String,
+    ) : Tail
+
+    class Overran(
+        val which: Limit,
+        val bound: Long,
+    ) : Tail
+}
+
+/** The machine wrote after cutting `Mark.Finished`. A bug in the machine. */
+internal class PushWroteAfterFinished : IllegalStateException()
+
+/** The machine read outside the bytes it was offered. A bug in the machine. */
+internal class PushReadPastOffered(
+    val position: Int,
+    val start: Int,
+    val limit: Int,
+) : IllegalStateException()
+
+private class PushLane(
+    private val link: PushLink,
+    private val events: Channel<Event>,
+    private val held: AtomicLong,
+    private val request: WsRequest,
+    private val codes: CodeDecoder,
+    private val limits: Limits,
+    sendable: (Int) -> Boolean,
+) {
+    private val layer = KindLayer(request.kind, sendable)
+    private val wake = LaneWake { events.trySend(Event.Wake) }
+    private val pending = ArrayDeque<Event.Message>()
+    private val staging: PlatformBuffer = BufferFactory.Default.allocate(STAGING_BYTES)
+    private lateinit var driven: Driven
+    private lateinit var result: End
+
+    private var phase = Phase.Open
+    private var input = Input.Open
+    private var ours = Ours.Open
+    private var tail: Tail = Tail.Open
+
+    /** The times the lane must run again by: the machine's, the close handshake's, the send room's; [NEVER] for none. */
+    private var machineWakeAt = NEVER
+    private var closeDeadline = NEVER
+    private var roomRetryAt = NEVER
+    private var armedAt = NEVER
+    private var flushedAt = Nanos(0)
+
+    suspend fun run(session: Driven): End {
+        driven = session.under(Carrier { above, _ -> layer.also { it.above = above } })
+        val timers = CoroutineScope(currentCoroutineContext() + Job())
+        try {
+            driven.opened(LinkInfo.ByteStream, wake, PushClock.now())
+            turn()
+            while (phase != Phase.Over) {
+                arm(timers)
+                take(events.receive())
+                while (true) take(events.tryReceive().getOrNull() ?: break)
+                turn()
+            }
+            return result
+        } catch (e: Throwable) {
+            if (phase != Phase.Over) endWith(if (e is CancellationException) End.WeFinished else End.Threw(e))
+            throw e
+        } finally {
+            timers.coroutineContext[Job]!!.cancel()
+            link.drop()
+        }
+    }
+
+    private fun take(event: Event) {
+        when (event) {
+            is Event.Message -> if (input == Input.Stopped) held.addAndFetch(-event.total.toLong()) else pending.addLast(event)
+            is Event.Overran -> tail = Tail.Overran(event.which, event.bound)
+            is Event.Closed -> tail = Tail.Closed(event.code, event.reason)
+            Event.Wake -> Unit
+            Event.Timer -> armedAt = NEVER
+        }
+    }
+
+    // ── a turn: what the machine was offered, then what it owes ────────────────────────────────────────────────────
+
+    private fun turn() {
+        var rounds = 0
+        while (phase != Phase.Over) {
+            val now = PushClock.now()
+            offer(now)
+            if (phase == Phase.Over) return
+            val again = flush(now)
+            if (phase == Phase.Over) return
+            if (!again || ++rounds > MAX_ROUNDS) break
+        }
+        if (phase == Phase.Over) return
+        val now = PushClock.now()
+        if (pending.isEmpty() || input == Input.Stopped) settle(now)
+        if (phase == Phase.CloseSent && now.raw >= closeDeadline) endWith(End.Lost(WsLoss.CloseTimedOut), now)
+    }
+
+    /** The platform's last word becomes the link's end, once every message before it was offered. */
+    private fun settle(now: Nanos) {
+        when (val t = tail) {
+            Tail.Open -> Unit
+            is Tail.Overran -> {
+                link.closeWithoutCode()
+                endWith(End.Overrun(t.which, t.bound), now)
+            }
+            is Tail.Closed -> endWith(closedEnd(t.code, t.reason), now)
+        }
+    }
+
+    private fun closedEnd(
+        code: Int,
+        reason: String,
+    ): End =
+        when {
+            code == ABNORMAL -> End.Lost(LossKind.Other)
+            phase == Phase.CloseSent -> End.WeClosed(codes.decode(layer.closeCode.toLong()))
+            else -> End.PeerClosed(codes.decode(code.toLong()), PeerReason.of(reason))
+        }
+
+    private val lent = Lent()
+
+    private fun offer(now: Nanos) {
+        while (phase != Phase.Over && input == Input.Open) {
+            val msg = pending.firstOrNull() ?: return
+            lent.msg = msg
+            layer.receiving = msg.kind
+            val start = msg.bytes.position()
+            var again = true
+            while (again) {
+                val before = msg.bytes.position()
+                val answer = driven.onBytes(lent, Mark.EndOfMessage, now)
+                val at = msg.bytes.position()
+                if (at < before || at > msg.bytes.limit()) throw PushReadPastOffered(at, start, msg.bytes.limit())
+                val consumed = at - before
+                val unread = msg.bytes.remaining()
+                again = false
+                answer.fold(
+                    more = {},
+                    atLeast = { bytes -> again = consumed > 0 && unread >= bytes },
+                    hold = { input = Input.Held },
+                    stop = { _ -> input = Input.Stopped },
+                )
+                if (unread == 0 || input != Input.Open) break
+            }
+            val unread = msg.bytes.remaining()
+            when {
+                input == Input.Stopped -> {
+                    discardAll()
+                    return
+                }
+                unread == 0 -> {
+                    pending.removeFirst()
+                    held.addAndFetch(-(msg.total - msg.kept).toLong())
+                }
+                input == Input.Held -> return
+                else -> {
+                    pending.removeFirst()
+                    held.addAndFetch(-(msg.total - msg.kept).toLong())
+                    endWith(End.Truncated(com.ditchoom.outcome.FrameKind.None, (msg.total).toLong(), (msg.total - unread).toLong()), now)
+                    return
+                }
+            }
+        }
+    }
+
+    private fun discardAll() {
+        while (true) {
+            val msg = pending.removeFirstOrNull() ?: return
+            held.addAndFetch(-(msg.total - msg.kept).toLong())
+        }
+    }
+
+    /** Runs the machine's flush; true when another offer-and-flush round is due. */
+    private fun flush(now: Nanos): Boolean {
+        flushedAt = now
+        roomRetryAt = NEVER
+        val next = driven.onFlush(outlet, now)
+        if (boundaryEachFlush()) sendStaged()
+        var again = input == Input.Held && pending.isNotEmpty()
+        if (input == Input.Held) input = Input.Open
+        next.fold(
+            idle = { machineWakeAt = NEVER },
+            wakeAt = { machineWakeAt = it.raw },
+            reoffer = {
+                machineWakeAt = NEVER
+                again = pending.isNotEmpty()
+            },
+            abort = { code ->
+                link.closeWithoutCode()
+                endWith(End.WeReset(code), now)
+            },
+        )
+        if (phase != Phase.Over && ours == Ours.FinishOwed) {
+            ours = Ours.Finished
+            phase = Phase.CloseSent
+            closeDeadline = now.raw + request.closeWithin.inWholeNanoseconds
+            link.close(layer.closeCode, layer.closeReason)
+        }
+        return again && phase != Phase.Over
+    }
+
+    private fun boundaryEachFlush(): Boolean = request.boundary == WsBoundary.EachFlush
+
+    private fun endWith(
+        end: End,
+        now: Nanos = PushClock.now(),
+    ) {
+        if (phase == Phase.Over) return
+        phase = Phase.Over
+        result = end
+        discardAll()
+        driven.onEnd(end, now)
+    }
+
+    private fun arm(timers: CoroutineScope) {
+        val at = minOf(machineWakeAt, closeDeadline, roomRetryAt)
+        if (at == NEVER || at >= armedAt) return
+        armedAt = at
+        timers.launch {
+            PushClock.sleepUntil(Nanos(at))
+            events.trySend(Event.Timer)
+        }
+    }
+
+    // ── what the machine is lent ───────────────────────────────────────────────────────────────────────────────────
+
+    private inner class Lent : Inlet {
+        lateinit var msg: Event.Message
+
+        override val bytes: ReadBuffer get() = msg.bytes
+
+        override fun keep(length: Int): Kept = keepOf(length, UncountedCredit)
+
+        override fun keep(
+            length: Int,
+            credit: Credit,
+        ): Kept = keepOf(length, credit)
+
+        private fun keepOf(
+            length: Int,
+            credit: Credit,
+        ): Kept {
+            val b = msg.bytes
+            if (length < 0 || length > b.remaining()) throw KeptPastOffered(length, b.remaining())
+            val at = b.position()
+            val limit = b.limit()
+            b.setLimit(at + length)
+            val slice = b.slice()
+            b.setLimit(limit)
+            b.position(at + length)
+            msg.kept += length
+            return PushKept(slice, length, held, credit, wake)
+        }
+    }
+
+    private val outlet =
+        object : Outlet {
+            override fun buffer(): com.ditchoom.buffer.WriteBuffer {
+                if (ours != Ours.Open) throw PushWroteAfterFinished()
+                return staging
+            }
+
+            override fun cut(mark: Mark) {
+                if (ours != Ours.Open) throw PushWroteAfterFinished()
+                when (mark) {
+                    Mark.EndOfMessage -> sendStaged()
+                    Mark.Finished -> {
+                        sendStaged()
+                        ours = Ours.FinishOwed
+                    }
+                    else -> Unit
+                }
+            }
+
+            override fun link(
+                body: ReadBuffer,
+                mark: Mark,
+            ): Put {
+                if (ours != Ours.Open) throw PushWroteAfterFinished()
+                val size = body.remaining()
+                val queued = link.bufferedAmount
+                if (queued > 0 && queued + size > limits.maxQueuedSendBytes) {
+                    roomRetryAt = flushedAt.raw + ROOM_POLL_NANOS
+                    return Put.Full
+                }
+                if (mark == Mark.None) {
+                    if (size > staging.remaining()) return Put.Full
+                    staging.write(body)
+                    return Put.Taken
+                }
+                if (staging.position() == 0) {
+                    link.send(layer.sendKind, body)
+                    body.position(body.limit())
+                } else if (size <= staging.remaining()) {
+                    staging.write(body)
+                    sendStaged()
+                } else {
+                    val whole = BufferFactory.Default.allocate(staging.position() + size)
+                    staging.setLimit(staging.position())
+                    staging.position(0)
+                    whole.write(staging)
+                    staging.resetForWrite()
+                    whole.write(body)
+                    whole.resetForRead()
+                    link.send(layer.sendKind, whole)
+                }
+                cut(mark)
+                return Put.Taken
+            }
+        }
+
+    /** Sends what was written since the last message as one message. */
+    private fun sendStaged() {
+        val end = staging.position()
+        if (end == 0) return
+        staging.setLimit(end)
+        staging.position(0)
+        link.send(layer.sendKind, staging)
+        staging.resetForWrite()
+    }
+
+    private companion object {
+        const val NEVER = Long.MAX_VALUE
+        const val STAGING_BYTES = 64 * 1024
+        const val MAX_ROUNDS = 10_000
+        const val ABNORMAL = 1006
+
+        /** How long the lane waits before it looks at the platform's send room again. */
+        const val ROOM_POLL_NANOS = 4_000_000L
+    }
+}
+
+/** What a slice kept without a credit counts to: never read. */
+private val UncountedCredit = Credit()
+
+/** A message kept past the call that lent it: its bytes stay counted held until it is released, once, from any thread. */
+private class PushKept(
+    override val bytes: ReadBuffer,
+    private val length: Int,
+    private val held: AtomicLong,
+    private val credit: Credit,
+    private val wake: LaneWake,
+) : Kept {
+    private val state = AtomicInt(1)
+
+    override fun release() {
+        if (!state.compareAndSet(1, 0)) return
+        held.addAndFetch(-length.toLong())
+        if (credit !== UncountedCredit) credit.released(length, wake)
+    }
+}
