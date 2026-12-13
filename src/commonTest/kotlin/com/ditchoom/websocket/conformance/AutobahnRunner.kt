@@ -1,28 +1,14 @@
 package com.ditchoom.websocket.conformance
 
 import com.ditchoom.sansio.Mark
+import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.sansio.testkit.conformance.Step as KitStep
 import com.ditchoom.websocket.Rig
 import com.ditchoom.websocket.WsBoundary
 import com.ditchoom.websocket.WsRequest
+import com.ditchoom.websocket.buffer
 import com.ditchoom.websocket.parseClientFrames
 import com.ditchoom.websocket.toBytes
-import kotlin.random.Random
-
-/** How the bytes the fuzzingserver writes reach the machine. */
-internal sealed interface Plan {
-    /** Everything the server writes at once arrives in one read. */
-    data object Whole : Plan
-
-    /** Each frame arrives in its own read (in the case's own chops where it has them). */
-    data object ByStep : Plan
-
-    data object ByteByByte : Plan
-
-    /** One read ends at this offset of the wire (counted over everything the server wrote). */
-    data class CutAt(
-        val offset: Int,
-    ) : Plan
-}
 
 /** The first close frame the client wrote. [code] is null for an empty close payload. */
 internal class ClientClose(
@@ -72,12 +58,12 @@ internal sealed interface Why {
 }
 
 private const val ROOM = 1024 * 1024
+
+/** What the echo writes in one flush: the machine above fits its output in the room the carrier lends (16 KiB). */
 private const val PIECE = 8 * 1024
 
-private class Chunk(
-    val bytes: ByteArray,
-    val chop: Int?,
-)
+/** The most one read of the link delivers: the harness's hold bound is its default 256 KiB, a read is a quarter of it. */
+private const val READ = 64 * 1024
 
 /** One server frame as it travels (server frames are never masked). */
 internal fun encode(f: Step.Frame): ByteArray {
@@ -92,101 +78,144 @@ internal fun encode(f: Step.Frame): ByteArray {
     return head + f.payload.b
 }
 
-/** The bytes the fuzzingserver writes for [row] if the connection stays open to the end. */
-internal fun wireSize(row: AutobahnRow): Int =
-    row.steps.sumOf {
-        when (it) {
-            is Step.Frame -> encode(it).size
-            is Step.Raw -> it.bytes.size
-            is Step.Pause -> 0
+
+/** What the fuzzingserver writes in one burst (between two of its waits): [closing] when a close frame is among them. */
+internal class Burst(
+    val frames: List<Step>,
+    val closing: Boolean,
+)
+
+/** The bursts of [row], in order: burst `j` is written before wait `j`, and the last follows the last wait. A second close frame in a burst is never written (the fuzzingserver's state is no longer open). */
+internal fun bursts(row: AutobahnRow): List<Burst> {
+    val out = ArrayList<Burst>()
+    var frames = ArrayList<Step>()
+    var closing = false
+    for (s in row.steps) {
+        when (s) {
+            is Step.Pause -> {
+                out += Burst(frames, closing)
+                frames = ArrayList()
+                closing = false
+            }
+            is Step.Frame ->
+                if (!s.closing || !closing) {
+                    frames += s
+                    if (s.closing) closing = true
+                }
+            is Step.Raw -> frames += s
+        }
+    }
+    out += Burst(frames, closing)
+    return out
+}
+
+private fun ByteArray.readBuffer(): ReadBuffer = buffer()
+
+/**
+ * [row] as the kit's script: each burst one read of the link (coalesced) or one read per frame, and per chop of a frame
+ * the case writes in chops (framed); each of the case's waits an `advance`.
+ */
+internal fun scriptOf(
+    row: AutobahnRow,
+    framed: Boolean,
+): com.ditchoom.sansio.testkit.conformance.Script =
+    com.ditchoom.sansio.testkit.conformance.script {
+        val all = bursts(row)
+        all.forEachIndexed { j, burst ->
+            if (framed) {
+                for (f in burst.frames) {
+                    val bytes = if (f is Step.Frame) encode(f) else (f as Step.Raw).bytes.b
+                    val chop = (f as? Step.Frame)?.chop
+                    if (chop == null || bytes.size <= chop) {
+                        peer(bytes.readBuffer())
+                    } else {
+                        var from = 0
+                        while (from < bytes.size) {
+                            peer(bytes.copyOfRange(from, minOf(bytes.size, from + chop)).readBuffer())
+                            from += chop
+                        }
+                    }
+                }
+            } else if (burst.frames.isNotEmpty()) {
+                val parts = burst.frames.map { if (it is Step.Frame) encode(it) else (it as Step.Raw).bytes.b }
+                val whole = ByteArray(parts.sumOf { it.size })
+                var at = 0
+                for (p in parts) {
+                    p.copyInto(whole, at)
+                    at += p.size
+                }
+                peer(whole.readBuffer())
+            }
+            if (j < all.size - 1) advance(WAIT)
         }
     }
 
-/** The splits a row is checked at: every offset up to 4 KiB of wire; beyond that the whole, and [seeded] random offsets. */
-internal fun plansFor(
-    row: AutobahnRow,
-    seeded: Int,
-): List<Plan> {
-    val size = wireSize(row)
-    val plans = ArrayList<Plan>()
-    plans += Plan.Whole
-    plans += Plan.ByStep
-    if (size <= 4096) {
-        plans += Plan.ByteByByte
-        for (p in 1 until size) plans += Plan.CutAt(p)
-    } else {
-        val random = Random(row.id.parts.fold(17) { a, b -> a * 31 + b })
-        repeat(seeded) { plans += Plan.CutAt(1 + random.nextInt(size - 1)) }
-    }
-    return plans
-}
+private val WAIT = kotlin.time.Duration.parse("1ms")
 
-/** Runs [row]'s script against a fresh client carrier, its bytes delivered as [plan] says. */
+/** Runs [row] against a fresh client carrier, the kit's [played] steps being what the link delivers. */
 internal fun runRow(
     row: AutobahnRow,
-    plan: Plan,
-): Observed = RowRun(row, plan).execute()
+    played: List<KitStep>,
+): Observed = RowRun(row, played).execute()
 
 private class RowRun(
     val row: AutobahnRow,
-    val plan: Plan,
+    val played: List<KitStep>,
 ) {
-    // AtMark: an echo longer than the harness's write buffer goes out in pieces of one message; the hold bound fits 256 KiB
-    private val rig = Rig(WsRequest("example.com", "/chat").withBoundary(WsBoundary.AtMark), holdBound = 1024 * 1024).open()
+    // AtMark: an echo longer than the room the carrier lends goes out in pieces of one message (see PIECE)
+    private val rig = Rig(WsRequest("example.com", "/chat").withBoundary(WsBoundary.AtMark)).open()
     private val events = ArrayList<Ev>()
     private var clientClose: ClientClose? = null
     private var serverClosed = false
     private var serverClosedFirst = false
     private var echoed = 0
-    private var wireOffset = 0
     private var assembling: Boolean? = null
-    private val assembled = ArrayList<Byte>()
+    private var assembled = ByteArray(0)
+    private var assembledSize = 0
 
     init {
         rig.above.kindOf = { rig.carrier.receiving }
+        rig.above.decodeText = false
     }
 
     private fun isOpen() = !serverClosed && clientClose == null
 
     fun execute(): Observed {
-        val steps = row.steps
-        var i = 0
+        val bursts = bursts(row)
+        val pauses = row.steps.filterIsInstance<Step.Pause>()
+        var wait = 0
+        var begun = -1
         var aborted = false
-        while (i < steps.size) {
-            val burst = ArrayList<Chunk>()
-            var closingSent = false
-            while (i < steps.size && steps[i] !is Step.Pause) {
-                when (val s = steps[i]) {
-                    is Step.Frame ->
-                        if (!s.closing || (isOpen() && !closingSent)) {
-                            burst += Chunk(encode(s), s.chop)
-                            if (s.closing) closingSent = true
+        for (step in played) {
+            when (step) {
+                is KitStep.Peer -> {
+                    if (begun != wait) {
+                        begun = wait
+                        if (bursts[wait].closing) {
+                            serverClosed = true
+                            if (clientClose == null) serverClosedFirst = true
                         }
-                    is Step.Raw -> burst += Chunk(s.bytes.b, null)
-                    is Step.Pause -> Unit
+                    }
+                    feed(step.bytes.readByteArray(step.bytes.remaining()))
                 }
-                i++
+                is KitStep.Advance -> {
+                    autoClose()
+                    if (!isOpen()) {
+                        aborted = true
+                        break
+                    }
+                    pauses[wait].tag?.let { events += Ev.Timeout(it) }
+                    wait++
+                }
+                else -> throw IllegalStateException("an Autobahn script has no $step")
             }
-            if (closingSent) {
-                serverClosed = true
-                if (clientClose == null) serverClosedFirst = true
-            }
-            feed(burst)
-            val pause = steps.getOrNull(i) as? Step.Pause ?: continue
-            autoClose()
-            if (!isOpen()) {
-                aborted = true
-                break
-            }
-            if (pause.tag != null) events += Ev.Timeout(pause.tag)
-            i++
         }
         if (!aborted) {
             autoClose()
             if (row.tail == Tail.CloseAfter && isOpen()) {
                 serverClosed = true
                 serverClosedFirst = true
-                feed(listOf(Chunk(encode(Step.Frame(8)), null)))
+                feed(encode(Step.Frame(8)))
             }
         }
         if (!rig.h.isEnded) rig.h.finish()
@@ -203,39 +232,18 @@ private class RowRun(
         serverClosed = true
         serverClosedFirst = true
         val code = close.codes.first()
-        feed(listOf(Chunk(encode(Step.Frame(8, Bytes(byteArrayOf((code shr 8).toByte(), code.toByte())))), null)))
+        feed(encode(Step.Frame(8, Bytes(byteArrayOf((code shr 8).toByte(), code.toByte())))))
     }
 
-    private fun feed(burst: List<Chunk>) {
-        if (burst.isEmpty()) return
-        for (piece in pieces(burst)) {
-            if (!rig.h.isEnded) rig.feed(piece)
-            wireOffset += piece.size
+    /** A link never delivers more than one read of its buffer, whatever the script cut. */
+    private fun feed(bytes: ByteArray) {
+        var from = 0
+        while (from < bytes.size) {
+            val to = minOf(from + READ, bytes.size)
+            val read = if (from == 0 && to == bytes.size) bytes else bytes.copyOfRange(from, to)
+            if (!rig.h.isEnded) rig.feed(read)
             settle()
-        }
-    }
-
-    private fun pieces(burst: List<Chunk>): List<ByteArray> {
-        val all = burst.fold(ByteArray(0)) { a, c -> a + c.bytes }
-        return when (plan) {
-            Plan.Whole -> listOf(all)
-            Plan.ByteByByte -> all.map { byteArrayOf(it) }
-            is Plan.CutAt -> {
-                val at = plan.offset - wireOffset
-                if (at in 1 until all.size) listOf(all.copyOfRange(0, at), all.copyOfRange(at, all.size)) else listOf(all)
-            }
-            Plan.ByStep ->
-                burst.flatMap { c ->
-                    val chop = c.chop
-                    if (chop == null || c.bytes.size <= chop) {
-                        listOf(c.bytes)
-                    } else {
-                        c.bytes
-                            .toList()
-                            .chunked(chop)
-                            .map { it.toByteArray() }
-                    }
-                }
+            from = to
         }
     }
 
@@ -246,7 +254,7 @@ private class RowRun(
         val above = rig.above
         while (echoed < above.messageBytes.size) {
             val at = echoed++
-            rig.carrier.sending(above.messages[at].first)
+            rig.carrier.sending(above.kinds[at])
             val bytes = above.messageBytes[at]
             var from = 0
             while (from < bytes.size) {
@@ -275,13 +283,17 @@ private class RowRun(
                 1, 2, 0 -> {
                     if (f.opcode != 0) {
                         assembling = f.opcode == 2
-                        assembled.clear()
+                        assembledSize = 0
                     }
-                    f.payload.forEach { assembled += it }
+                    if (assembledSize + f.payload.size > assembled.size) {
+                        assembled = assembled.copyOf(maxOf(assembledSize + f.payload.size, assembled.size * 2))
+                    }
+                    f.payload.copyInto(assembled, assembledSize)
+                    assembledSize += f.payload.size
                     if (f.fin) {
-                        events += Ev.Msg(assembling == true, Bytes(assembled.toByteArray()))
+                        events += Ev.Msg(assembling == true, Bytes(assembled.copyOf(assembledSize)))
                         assembling = null
-                        assembled.clear()
+                        assembledSize = 0
                     }
                 }
                 9 -> events += Ev.Ping(Bytes(f.payload))

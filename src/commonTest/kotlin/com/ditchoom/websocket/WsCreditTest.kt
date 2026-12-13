@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.managed
 import com.ditchoom.outcome.Failure
@@ -33,14 +34,14 @@ private class CreditKeeper(
         now: Nanos,
     ): Want {
         if (mark == Mark.EndOfMessage && input.bytes.hasRemaining()) kept += input.keep(input.bytes.remaining(), credit)
-        return if (mark == Mark.EndOfMessage) Want.More else Want.atLeast(input.bytes.remaining() + 1)
+        return if (mark == Mark.EndOfMessage) Want.More else Want.atLeast((input.bytes.remaining() + 1).bytes)
     }
 
     override fun onFlush(
         out: Outlet,
         now: Nanos,
     ): Next {
-        taken += credit.take()
+        taken += credit.take().inWholeBytes
         return Next.Idle
     }
 
@@ -65,7 +66,7 @@ class WsCreditTest {
                 keeper,
                 WsRequest("example.com", "/"),
                 WsCloseCode.Decoder,
-                Limits.Default.maxMessageBytes,
+                Limits.Default.maxMessageBytes.inWholeBytes,
                 1L shl 24,
                 BufferFactory.managed(),
                 Random(5),

@@ -3,6 +3,7 @@ package com.ditchoom.websocket
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.managed
 import com.ditchoom.outcome.Failure
 import com.ditchoom.sansio.Inlet
@@ -20,12 +21,17 @@ import kotlin.random.Random
 internal class Recorder : Machine {
     val messages = mutableListOf<Pair<WsKind, String>>()
     val messageBytes = mutableListOf<ByteArray>()
+
+    /** The kind of each message in [messageBytes]; [messages] also decodes the text (off for a table that never reads it). */
+    val kinds = mutableListOf<WsKind>()
+    var decodeText = true
     var ends = mutableListOf<Failure>()
     var finishedSeen = false
     val sends = ArrayDeque<Pair<ByteArray, Mark>>()
     var finishOnFlush = false
     var kindOf: () -> WsKind = { WsKind.Binary }
-    private val partial = ArrayList<Byte>()
+    private var partial = ByteArray(0)
+    private var partialSize = 0
 
     override fun onBytes(
         input: Inlet,
@@ -33,12 +39,20 @@ internal class Recorder : Machine {
         now: Nanos,
     ): Want {
         val b = input.bytes
-        while (b.hasRemaining()) partial.add(b.readByte())
+        val n = b.remaining()
+        if (n > 0) {
+            if (partialSize + n > partial.size) partial = partial.copyOf(maxOf(partialSize + n, partial.size * 2))
+            val chunk = b.readByteArray(n)
+            chunk.copyInto(partial, partialSize)
+            partialSize += n
+        }
         if (mark == Mark.EndOfMessage) {
-            val bytes = partial.toByteArray()
-            partial.clear()
+            val bytes = partial.copyOf(partialSize)
+            partialSize = 0
             messageBytes += bytes
-            messages += kindOf() to bytes.decodeToString()
+            val kind = kindOf()
+            kinds += kind
+            if (decodeText) messages += kind to bytes.decodeToString()
         }
         if (mark == Mark.Finished) finishedSeen = true
         return Want.More
@@ -51,7 +65,7 @@ internal class Recorder : Machine {
         while (sends.isNotEmpty()) {
             val (bytes, mark) = sends.removeFirst()
             val room = out.buffer()
-            room.writeBytes(bytes)
+            room.writeBytes(bytes, 0, bytes.size)
             if (mark != Mark.None) out.cut(mark)
         }
         if (finishOnFlush) {
@@ -140,18 +154,18 @@ internal fun closePayload(
 ): ByteArray = byteArrayOf((code shr 8).toByte(), code.toByte()) + reason.encodeToByteArray()
 
 internal fun ByteArray.buffer(): ReadBuffer {
-    val b: PlatformBuffer = BufferFactory.managed().allocate(size)
-    b.writeBytes(this)
+    val b: PlatformBuffer = BufferFactory.managed().allocate(size.bytes)
+    b.writeBytes(this, 0, size)
     b.resetForRead()
     return b
 }
 
-internal fun ReadBuffer.toBytes(): ByteArray = ByteArray(remaining()) { readByte() }
+internal fun ReadBuffer.toBytes(): ByteArray = readByteArray(remaining())
 
 /** A carrier over a [MachineHarness], a [Recorder] above, and the server's side of the upgrade. */
 internal class Rig(
     val request: WsRequest = WsRequest("example.com", "/chat"),
-    maxMessageBytes: Long = Limits.Default.maxMessageBytes,
+    maxMessageBytes: Long = Limits.Default.maxMessageBytes.inWholeBytes,
     holdBound: Int = 256 * 1024,
 ) {
     val above = Recorder()
@@ -161,7 +175,7 @@ internal class Rig(
             request,
             WsCloseCode.Decoder,
             maxMessageBytes,
-            Limits.Default.maxQueuedSendBytes,
+            Limits.Default.maxQueuedSendBytes.inWholeBytes,
             BufferFactory.managed(),
             Random(7),
             com.ditchoom.sansio.LaneWake { h.wake.wake() },

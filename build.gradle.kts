@@ -96,6 +96,7 @@ kotlin {
             api(libs.http.core)
             implementation(libs.http1)
             api(libs.buffer.sansio)
+            api(libs.buffer.text)
             implementation(libs.buffer.compression.sansio)
             implementation(libs.kotlinx.coroutines.core)
         }

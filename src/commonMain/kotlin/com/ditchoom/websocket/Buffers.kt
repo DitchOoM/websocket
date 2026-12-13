@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
@@ -19,7 +20,7 @@ internal class Growable(
     /** The most unread bytes it may hold. */
     val bound: Long,
 ) {
-    var buffer: PlatformBuffer = factory.allocate(initial)
+    var buffer: PlatformBuffer = factory.allocate(initial.bytes)
         private set
     var readAt: Int = 0
     var writeAt: Int = 0
@@ -36,7 +37,7 @@ internal class Growable(
         if (keep.toLong() + bytes > bound) return false
         var size = buffer.capacity
         while (size - keep < bytes) size = if (size >= Int.MAX_VALUE / 2) Int.MAX_VALUE else size * 2
-        val next = factory.allocate(size)
+        val next = factory.allocate(size.bytes)
         if (keep > 0) {
             buffer.position(readAt)
             buffer.setLimit(writeAt)
@@ -111,7 +112,7 @@ internal class KeptPool(
         length: Int,
         credit: Credit,
     ): Kept {
-        val node = pop(length) ?: PooledKept(this, factory.allocate(maxOf(length, MIN_BYTES)))
+        val node = pop(length) ?: PooledKept(this, factory.allocate(maxOf(length, MIN_BYTES).bytes))
         val into = node.store
         into.resetForWrite()
         val limit = source.limit()
@@ -144,7 +145,7 @@ internal class KeptPool(
         credit: Credit,
         bytes: Int,
     ) {
-        if (credit !== Uncounted) credit.released(bytes, wake)
+        if (credit !== Uncounted) credit.released(bytes.bytes, wake)
     }
 
     fun push(node: PooledKept) {

@@ -1,5 +1,7 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.writeString
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.managed
@@ -31,10 +33,10 @@ internal fun newWebSocketKey(random: Random): String {
 @OptIn(ExperimentalEncodingApi::class)
 internal fun acceptFor(key: String): String {
     val text = key + GUID
-    val input = BufferFactory.managed().allocate(text.length)
+    val input = BufferFactory.managed().allocate(text.length.bytes)
     input.writeString(text)
     input.resetForRead()
-    val digest = BufferFactory.managed().allocate(Sha1.DIGEST_SIZE)
+    val digest = BufferFactory.managed().allocate(Sha1.DIGEST_SIZE.bytes)
     digest.writeSha1Of(input)
     digest.resetForRead()
     @Suppress("NoByteArrayInProd") // kotlin.io.encoding.Base64 takes a ByteArray; 20 bytes once per upgrade

@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.managed
@@ -65,8 +66,8 @@ class WsAllocationGateTest {
     }
 
     private fun bytes(content: ByteArray): PlatformBuffer =
-        BufferFactory.managed().allocate(content.size).also {
-            it.writeBytes(content)
+        BufferFactory.managed().allocate(content.size.bytes).also {
+            it.writeBytes(content, 0, content.size)
             it.resetForRead()
         }
 
@@ -82,7 +83,7 @@ class WsAllocationGateTest {
                 quiet,
                 request,
                 WsCloseCode.Decoder,
-                Limits.Default.maxMessageBytes,
+                Limits.Default.maxMessageBytes.inWholeBytes,
                 1L shl 24,
                 BufferFactory.managed(),
                 Random(

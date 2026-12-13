@@ -3,6 +3,7 @@ package com.ditchoom.websocket
 import com.ditchoom.buffer.BaseJvmBuffer
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.unwrapFully
@@ -227,7 +228,7 @@ private class Staging {
         var d = direct
         if (d == null || d.capacity < n) {
             d?.freeNativeMemory()
-            d = BufferFactory.Default.allocate(maxOf(n, STEP))
+            d = BufferFactory.Default.allocate(maxOf(n, STEP).bytes)
             direct = d
         }
         d.resetForWrite()

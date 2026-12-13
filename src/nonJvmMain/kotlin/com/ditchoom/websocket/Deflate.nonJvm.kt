@@ -8,6 +8,7 @@ import com.ditchoom.buffer.compression.StreamingCompressor
 import com.ditchoom.buffer.compression.StreamingDecompressor
 import com.ditchoom.buffer.compression.WindowBits
 import com.ditchoom.buffer.compression.create
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.managed
 
 internal actual val narrowestWindow: Int = 9
@@ -34,7 +35,7 @@ private class ZlibDeflater(
             algorithm = CompressionAlgorithm.Raw,
             level = CompressionLevel.Custom(level),
             bufferFactory = BufferFactory.managed(),
-            outputBufferSize = CHUNK,
+            outputBufferSize = CHUNK.bytes,
             windowBits = WindowBits(windowBits),
         )
     private var target: Growable? = null
@@ -78,7 +79,7 @@ internal class ZlibInflater : WsInflater {
         StreamingDecompressor.create(
             algorithm = CompressionAlgorithm.Raw,
             bufferFactory = BufferFactory.managed(),
-            outputBufferSize = CHUNK,
+            outputBufferSize = CHUNK.bytes,
         )
     private var target: Growable? = null
     private var overflow = false

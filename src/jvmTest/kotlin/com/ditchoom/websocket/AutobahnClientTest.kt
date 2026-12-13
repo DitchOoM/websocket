@@ -1,7 +1,7 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.sansio.Limits
-import com.ditchoom.tcp.ClientSocket
+import com.ditchoom.transport.ClientSocket
 import com.ditchoom.tcp.transport
 import com.ditchoom.transport.TransportConfig
 import kotlinx.coroutines.Dispatchers

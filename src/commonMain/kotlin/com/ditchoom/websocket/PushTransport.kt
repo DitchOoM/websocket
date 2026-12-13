@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.PlatformBuffer
@@ -121,10 +122,10 @@ private class Arrivals(
         bytes: ReadBuffer,
     ) {
         val n = bytes.remaining()
-        if (n > limits.maxMessageBytes) {
-            events.trySend(Event.Overran(Limit.MessageBytes, limits.maxMessageBytes))
-        } else if (held.addAndFetch(n.toLong()) > limits.maxHeldBytes) {
-            events.trySend(Event.Overran(Limit.HeldBytes, limits.maxHeldBytes))
+        if (n.bytes > limits.maxMessageBytes) {
+            events.trySend(Event.Overran(Limit.MessageBytes, limits.maxMessageBytes.inWholeBytes))
+        } else if (held.addAndFetch(n.toLong()) > limits.maxHeldBytes.inWholeBytes) {
+            events.trySend(Event.Overran(Limit.HeldBytes, limits.maxHeldBytes.inWholeBytes))
         } else {
             events.trySend(Event.Message(kind, bytes, n))
         }
@@ -256,7 +257,7 @@ private class PushLane(
     private val layer = KindLayer(request.kind, sendable)
     private val wake = LaneWake { events.trySend(Event.Wake) }
     private val pending = ArrayDeque<Event.Message>()
-    private val staging: PlatformBuffer = BufferFactory.Default.allocate(STAGING_BYTES)
+    private val staging: PlatformBuffer = BufferFactory.Default.allocate(STAGING_BYTES.bytes)
     private val driven = session.under(Carrier { above, _ -> layer.also { it.above = above } })
 
     private var phase: Phase = Phase.Open
@@ -365,7 +366,7 @@ private class PushLane(
                 again = false
                 answer.fold(
                     more = {},
-                    atLeast = { bytes -> again = consumed > 0 && unread >= bytes },
+                    atLeast = { bytes -> again = consumed > 0 && unread >= bytes.inWholeBytes },
                     hold = { input = Input.Held },
                     stop = { _ -> input = Input.Stopped },
                 )
@@ -507,7 +508,7 @@ private class PushLane(
                 if (ours != Ours.Open) throw PushWroteAfterFinished()
                 val size = body.remaining()
                 val queued = link.bufferedAmount
-                if (queued > 0 && queued + size > limits.maxQueuedSendBytes) {
+                if (queued > 0 && queued + size > limits.maxQueuedSendBytes.inWholeBytes) {
                     roomRetryAt = flushedAt.raw + ROOM_POLL_NANOS
                     return Put.Full
                 }
@@ -523,7 +524,7 @@ private class PushLane(
                     staging.write(body)
                     sendStaged()
                 } else {
-                    val whole = BufferFactory.Default.allocate(staging.position() + size)
+                    val whole = BufferFactory.Default.allocate((staging.position() + size).bytes)
                     staging.setLimit(staging.position())
                     staging.position(0)
                     whole.write(staging)
@@ -574,6 +575,6 @@ private class PushKept(
     override fun release() {
         if (!state.compareAndSet(1, 0)) return
         held.addAndFetch(-length.toLong())
-        if (credit !== UncountedCredit) credit.released(length, wake)
+        if (credit !== UncountedCredit) credit.released(length.bytes, wake)
     }
 }

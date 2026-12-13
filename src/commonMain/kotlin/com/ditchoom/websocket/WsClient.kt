@@ -1,5 +1,8 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.readString
+import com.ditchoom.buffer.writeString
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.managed
@@ -103,7 +106,7 @@ internal class WsClient(
         }
 
     suspend fun send(text: String): Outcome<Unit> {
-        val body = BufferFactory.managed().allocate(text.length * 3)
+        val body = BufferFactory.managed().allocate((text.length * 3).bytes)
         body.writeString(text)
         body.resetForRead()
         return submit(SendOp(this, WsKind.Text, body))

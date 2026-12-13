@@ -1,5 +1,7 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.writeString
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.PlatformBuffer
@@ -119,10 +121,10 @@ internal class WsCarrier(
     private var txSent = 0
     private var output = OUT_OPEN
     private var closeCode = 1000
-    private val closeBody: PlatformBuffer = BufferFactory.managed().allocate(MAX_CONTROL)
+    private val closeBody: PlatformBuffer = BufferFactory.managed().allocate(MAX_CONTROL.bytes)
     private var closeBodyLength = 0
     private var closeAt = NEVER
-    private val pongs: PlatformBuffer = BufferFactory.managed().allocate(MAX_CONTROL * PONG_SLOTS)
+    private val pongs: PlatformBuffer = BufferFactory.managed().allocate((MAX_CONTROL * PONG_SLOTS).bytes)
     private val pongLengths = IntArray(PONG_SLOTS)
     private var pongHead = 0
     private var pongCount = 0
@@ -317,7 +319,7 @@ internal class WsCarrier(
             if (rx == RX_HEADER) {
                 val r = b.remaining()
                 if (r == 0) return Want.More
-                if (r < 2) return Want.atLeast(2)
+                if (r < 2) return Want.atLeast(2.bytes)
                 val p = b.position()
                 val b0 = b[p].toInt() and 0xFF
                 val b1 = b[p + 1].toInt() and 0xFF
@@ -332,7 +334,7 @@ internal class WsCarrier(
                             0
                         }
                     ) + (if (b1 and 0x80 != 0) 4 else 0)
-                if (r < headerSize) return Want.atLeast(headerSize)
+                if (r < headerSize) return Want.atLeast(headerSize.bytes)
                 val length =
                     when (len7) {
                         126 -> ((b[p + 2].toInt() and 0xFF) shl 8 or (b[p + 3].toInt() and 0xFF)).toLong()
@@ -350,7 +352,7 @@ internal class WsCarrier(
                     if (rsv1) return fail(1002, WsViolation.ReservedBits)
                     if (!fin || length > 125) return fail(1002, WsViolation.BadControlFrame)
                     val whole = headerSize + length.toInt()
-                    if (r < whole) return Want.atLeast(whole)
+                    if (r < whole) return Want.atLeast(whole.bytes)
                     val w = control(opcode, b, p + headerSize, length.toInt())
                     b.position(p + whole)
                     if (w != CONTINUE) return Want.More
@@ -599,7 +601,7 @@ internal class WsCarrier(
                         return failStep(1007, WsViolation.InvalidUtf8)
                     }
                     if (length > 2) {
-                        val text = BufferFactory.managed().allocate(length - 2)
+                        val text = BufferFactory.managed().allocate((length - 2).bytes)
                         for (i in 2 until length) text.writeByte(b[at + i])
                         text.resetForRead()
                         reason = peerReasonOf(text)
@@ -693,7 +695,7 @@ internal class WsCarrier(
             next = above.onFlush(aboveOutlet, now)
             sealOpen(endOfFlush = true)
             var aborted = false
-            next.fold({}, {}, { code ->
+            next.fold({}, {}, {}, { _ ->
                 aborted = true
                 if (verdict == null) verdict = End.WeReset(WsCloseCode.InternalError)
             })
@@ -1084,7 +1086,7 @@ internal class WsCarrier(
 
         /** `00 00 FF FF`, read-only and shared. */
         val TAIL: PlatformBuffer =
-            BufferFactory.managed().allocate(TAIL_LENGTH).also {
+            BufferFactory.managed().allocate(TAIL_LENGTH.bytes).also {
                 it.writeByte(0)
                 it.writeByte(0)
                 it.writeByte(-1)
@@ -1120,7 +1122,7 @@ internal fun earliest(
     at: Long,
 ): Next {
     if (at == Long.MAX_VALUE) return next
-    return next.fold({ Next.wakeAt(Nanos(at)) }, { Next.wakeAt(Nanos(minOf(it.raw, at))) }, { next })
+    return next.fold({ Next.wakeAt(Nanos(at)) }, { Next.wakeAt(Nanos(minOf(it.raw, at))) }, { next }, { next })
 }
 
 /** Bytes of a client frame header for [length]: 2, +2 or +8 for the length, +4 for the mask. */

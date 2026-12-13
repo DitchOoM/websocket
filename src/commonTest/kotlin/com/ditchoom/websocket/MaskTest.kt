@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.managed
@@ -17,11 +18,11 @@ class MaskTest {
                 for (offset in 0..3) {
                     for (n in 0..37) {
                         val data = ByteArray(n) { (it * 13 + 5).toByte() }
-                        val src = BufferFactory.managed().allocate(n + 3, srcOrder)
+                        val src = BufferFactory.managed().allocate((n + 3).bytes, srcOrder)
                         src.position(3)
-                        src.writeBytes(data)
+                        src.writeBytes(data, 0, data.size)
                         src.position(3)
-                        val out = BufferFactory.managed().allocate(n + 1, outOrder)
+                        val out = BufferFactory.managed().allocate((n + 1).bytes, outOrder)
                         out.writeByte(9)
                         maskInto(out, src, mask, offset)
                         assertEquals(n + 3, src.position())

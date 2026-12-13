@@ -1,5 +1,7 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.ByteCount
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.PlatformBuffer
@@ -25,9 +27,10 @@ import kotlin.test.assertTrue
 private class CountingFactory : BufferFactory {
     val outstanding = mutableSetOf<Counted>()
     var allocated = 0
+    override val allocatesNativeMemory: Boolean = false
 
     override fun allocate(
-        size: Int,
+        size: ByteCount,
         byteOrder: ByteOrder,
     ): PlatformBuffer {
         allocated++
@@ -62,7 +65,7 @@ private class Keeper : Machine {
         now: Nanos,
     ): Want {
         if (mark == Mark.EndOfMessage && input.bytes.hasRemaining()) kept += input.keep(input.bytes.remaining())
-        return if (mark == Mark.EndOfMessage) Want.More else Want.atLeast(input.bytes.remaining() + 1)
+        return if (mark == Mark.EndOfMessage) Want.More else Want.atLeast((input.bytes.remaining() + 1).bytes)
     }
 
     override fun onFlush(
@@ -95,7 +98,7 @@ class WsLeakTest {
                     keeper,
                     request,
                     WsCloseCode.Decoder,
-                    Limits.Default.maxMessageBytes,
+                    Limits.Default.maxMessageBytes.inWholeBytes,
                     1L shl 24,
                     factory,
                     Random(round),

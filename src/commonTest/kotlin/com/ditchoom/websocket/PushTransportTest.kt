@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Limit
@@ -157,7 +158,7 @@ class PushTransportTest {
     fun heldBytesPastTheBoundEndTheLinkWithOverrun() =
         runTest(UnconfinedTestDispatcher()) {
             val connector = FakeConnector()
-            val limits = Limits.Default.withMaxHeldBytes(100)
+            val limits = Limits.Default.withMaxHeldBytes(100.bytes)
             client(connector, limits).use { ws ->
                 connector.listener.message(WsKind.Binary, ByteArray(60).buffer())
                 connector.listener.message(WsKind.Binary, ByteArray(60).buffer())
@@ -175,7 +176,7 @@ class PushTransportTest {
     fun aReleasedMessageGivesItsBytesBackToTheBound() =
         runTest(UnconfinedTestDispatcher()) {
             val connector = FakeConnector()
-            val limits = Limits.Default.withMaxHeldBytes(100)
+            val limits = Limits.Default.withMaxHeldBytes(100.bytes)
             client(connector, limits).use { ws ->
                 repeat(5) {
                     connector.listener.message(WsKind.Binary, ByteArray(60).buffer())
@@ -188,7 +189,7 @@ class PushTransportTest {
     fun aMessageOverTheMessageBoundEndsTheLinkWithOverrun() =
         runTest(UnconfinedTestDispatcher()) {
             val connector = FakeConnector()
-            val limits = Limits.Default.withMaxMessageBytes(10)
+            val limits = Limits.Default.withMaxMessageBytes(10.bytes)
             client(connector, limits).use { ws ->
                 connector.listener.message(WsKind.Binary, ByteArray(11).buffer())
                 val end = ws.receive { it.text() }.ended()
@@ -248,7 +249,7 @@ internal class Packets(
         now: Nanos,
     ): Next {
         while (next < this.out.size) {
-            out.buffer().writeBytes(this.out[next++])
+            this.out[next++].let { b -> out.buffer().writeBytes(b, 0, b.size) }
             out.cut(Mark.EndOfMessage)
         }
         return Next.Idle

@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.PlatformBuffer
@@ -69,7 +70,7 @@ class WsDeflateMicro {
         val inf = newInflater()
         val z = Growable(BufferFactory.Default, 16 * 1024, Long.MAX_VALUE)
         val msg = Growable(BufferFactory.Default, 16 * 1024, Long.MAX_VALUE)
-        val tail = BufferFactory.Default.allocate(TAIL_LENGTH)
+        val tail = BufferFactory.Default.allocate(TAIL_LENGTH.bytes)
         return {
             payload.position(0)
             z.clear()
@@ -160,8 +161,8 @@ class WsDeflateMicro {
             sb.append(words[r.nextInt(words.size)])
             if (r.nextInt(4) == 0) sb.append(r.nextInt(100000))
         }
-        val buf = BufferFactory.Default.allocate(size)
-        buf.writeBytes(sb.substring(0, size).encodeToByteArray())
+        val buf = BufferFactory.Default.allocate(size.bytes)
+        sb.substring(0, size).encodeToByteArray().let { buf.writeBytes(it, 0, it.size) }
         buf.resetForRead()
         return buf
     }

@@ -1,5 +1,8 @@
 package com.ditchoom.websocket.conformance
 
+import com.ditchoom.sansio.testkit.conformance.Ledger
+import com.ditchoom.sansio.testkit.conformance.ledger
+
 /**
  * The case list of Autobahn|Testsuite 0.8.2 for sections 1-7 and 10, in the testsuite's own order (`case/__init__.py`),
  * written as the sizes of its groups so it does not depend on the rows it is checked against. 247 cases; with the 54 of
@@ -42,22 +45,21 @@ internal val autobahnAnchors: Map<String, Int> =
         "6.23.7" to 209,
     )
 
-private val externalOnly: Map<AutobahnId, ExternalReason> = emptyMap()
+/** The sections the tables cover, each one table of rows (and its framed twin). */
+internal val autobahnSections: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 10)
 
-/**
- * Every pinned case, mapped to the row that checks it or the reason it stays with the external run. A case with both or
- * neither is left out, and the ledger test names it.
- */
-internal val autobahnLedger: Map<AutobahnId, LedgerEntry> =
-    buildMap {
+internal fun tableName(section: Int) = "autobahn-$section"
+
+/** The tables, every section once as the fuzzingserver's reads arrive (a burst a read) and once frame by frame. */
+internal val autobahnTables: List<AutobahnTable> =
+    autobahnSections.map { tableOf(tableName(it), sectionRows(it)) } +
+        autobahnSections.map { tableOf(tableName(it), sectionRows(it), framed = true) }
+
+/** Every pinned case, mapped to the row that checks it (the burst table of its section). */
+internal val autobahnLedger: Ledger =
+    ledger("autobahn", pinned = autobahnPinned.map { it.kitId() }) {
         for (id in autobahnPinned) {
-            val row = autobahnRows.firstOrNull { it.id == id }
-            val external = externalOnly[id]
-            if (row != null && external == null) {
-                val verdict = if (row.expect.close is CloseExpect.Informational) VerdictClass.Informational else VerdictClass.Checked
-                put(id, LedgerEntry.InProcess(CaseId.Autobahn(id), verdict))
-            } else if (row == null && external != null) {
-                put(id, LedgerEntry.ExternalOnly(external))
-            }
+            check(autobahnRows.any { it.id == id }) { "no row for Autobahn ${id.text}" }
+            inProcess(tableName(id.parts.first()), id.kitId())
         }
     }
