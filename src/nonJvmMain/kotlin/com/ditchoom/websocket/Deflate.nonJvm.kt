@@ -60,7 +60,21 @@ private class ZlibDeflater(
         target = out
         overflow = false
         try {
-            if (input.hasRemaining()) compressor.compress(input, sink)
+            if (input.hasRemaining()) {
+                // buffer-compression on Node only accumulates a view of what it is given until the flush, and the carrier
+                // reuses its bytes once this returns: a message cut over several calls is copied to be safe from that.
+                val given =
+                    if (flush) {
+                        input
+                    } else {
+                        val n = input.remaining()
+                        BufferFactory.managed().allocate(n.bytes).also {
+                            it.write(input)
+                            it.resetForRead()
+                        }
+                    }
+                compressor.compress(given, sink)
+            }
             if (flush) compressor.flush(sink)
         } finally {
             target = null

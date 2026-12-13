@@ -54,6 +54,7 @@ internal abstract class AutobahnTable(
         val longest = case.script.longestPeerStep
         // megabytes of payload, or a thousand round trips: a read cut at the first bytes of a header and of a payload, and the whole
         val row = byId.getValue(case.id as CaseId.Autobahn)
+        if (row.deflate != null) return listOf(Split.Whole, Split.At(1), Split.At(7))
         if (row.bulk != null || row.steps.size > 100) {
             // from a megabyte up a read cut inside the payload is no different from the whole (about 36 ns a byte on Kotlin/Native, per run)
             val huge = (row.bulk?.length ?: 0) >= 1024 * 1024

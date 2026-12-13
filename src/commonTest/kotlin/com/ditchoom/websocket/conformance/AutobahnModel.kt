@@ -166,6 +166,8 @@ internal class AutobahnRow(
     val expect: Expect,
     /** A message of megabytes, generated and checked by hash, not held as steps and events. */
     val bulk: Bulk? = null,
+    /** A case of compressed messages (12, 13): the echoes are inflated and judged by hash. */
+    val deflate: Deflated? = null,
 )
 
 /**

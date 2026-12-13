@@ -4,7 +4,13 @@ import com.ditchoom.sansio.Mark
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.managed
 import com.ditchoom.sansio.testkit.conformance.Step as KitStep
+import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.websocket.Growable
+import com.ditchoom.websocket.PerMessageDeflate
 import com.ditchoom.websocket.Rig
+import com.ditchoom.websocket.WsInflater
+import com.ditchoom.websocket.narrowestWindow
+import com.ditchoom.websocket.newInflater
 import com.ditchoom.websocket.WsBoundary
 import com.ditchoom.websocket.WsRequest
 import com.ditchoom.websocket.buffer
@@ -23,6 +29,9 @@ internal class Observed(
     val clientClose: ClientClose?,
     /** The fuzzingserver sent the first close frame (`closedByMe`). */
     val serverClosedFirst: Boolean,
+    /** Echoes that came with RSV1 and were inflated, and echoes that came as they were. */
+    val compressedEchoes: Int = 0,
+    val plainEchoes: Int = 0,
 )
 
 /** Autobahn's verdicts, as the client suite reports them. */
@@ -50,6 +59,13 @@ internal sealed interface Why {
 
     /** The client never wrote a close frame. */
     data object NoCloseFromClient : Why
+
+    /** A compressed case: this platform must deflate what the server's window allows and send plain what it cannot. */
+    data class Compression(
+        val compressed: Int,
+        val plain: Int,
+        val wantedCompressed: Boolean,
+    ) : Why
 
     data class WrongCode(
         val code: Int,
@@ -89,6 +105,7 @@ internal class Burst(
 /** The bursts of [row], in order: burst `j` is written before wait `j`, and the last follows the last wait. A second close frame in a burst is never written (the fuzzingserver's state is no longer open). */
 internal fun bursts(row: AutobahnRow): List<Burst> {
     if (row.bulk != null) return listOf(Burst(emptyList(), false))
+    row.deflate?.let { return List(it.count) { Burst(emptyList(), false) } }
     val out = ArrayList<Burst>()
     var frames = ArrayList<Step>()
     var closing = false
@@ -123,6 +140,8 @@ internal fun scriptOf(
 ): com.ditchoom.sansio.testkit.conformance.Script =
     if (row.bulk != null) {
         bulkScript(row.bulk)
+    } else if (row.deflate != null) {
+        deflateScript(row.deflate)
     } else {
         textScript(row, framed)
     }
@@ -162,7 +181,7 @@ private fun textScript(
         }
     }
 
-private val WAIT = kotlin.time.Duration.parse("1ms")
+internal val WAIT = kotlin.time.Duration.parse("1ms")
 
 /** Runs [row] against a fresh client carrier, the kit's [played] steps being what the link delivers. */
 internal fun runRow(
@@ -175,7 +194,7 @@ private class RowRun(
     val played: List<KitStep>,
 ) {
     // AtMark: an echo longer than the room the carrier lends goes out in pieces of one message (the Recorder echoes in pieces)
-    private val rig = Rig(WsRequest("example.com", "/chat").withBoundary(WsBoundary.AtMark)).open()
+    private val rig = openRig(row)
     private val events = ArrayList<Ev>()
     private var clientClose: ClientClose? = null
     private var serverClosed = false
@@ -194,7 +213,7 @@ private class RowRun(
 
     fun execute(): Observed {
         val bursts = bursts(row)
-        val pauses = row.steps.filterIsInstance<Step.Pause>()
+        val pauses = row.steps.filterIsInstance<Step.Pause>() + List(maxOf(0, (row.deflate?.count ?: 1) - 1)) { Step.Pause(null) }
         var wait = 0
         var begun = -1
         var aborted = false
@@ -235,7 +254,7 @@ private class RowRun(
         if (!rig.h.isEnded) rig.h.finish()
         drain()
         rig.h.assertNothingKept()
-        return Observed(events.toList(), clientClose, serverClosedFirst)
+        return Observed(events.toList(), clientClose, serverClosedFirst, compressedEchoes, plainEchoes)
     }
 
     /** `Case.finishWhenDone`: once the client's events are all of what was expected, the fuzzingserver closes. */
@@ -315,11 +334,13 @@ private class RowRun(
                 override fun begin(
                     opcode: Int,
                     fin: Boolean,
+                    rsv1: Boolean,
                     length: Long,
                 ) {
                     this.opcode = opcode
                     finLast = fin
                     if (opcode == 1 || opcode == 2) {
+                        msgRsv1 = rsv1
                         assembling = opcode == 2
                         assembledSize = 0
                         digest = DIGEST_BASIS
@@ -354,7 +375,9 @@ private class RowRun(
                         0, 1, 2 ->
                             if (finLast) {
                                 events +=
-                                    if (row.bulk != null) {
+                                    if (row.deflate != null) {
+                                        inflatedDigest()
+                                    } else if (row.bulk != null) {
                                         Ev.Digest(assembling == true, digested, digest)
                                     } else {
                                         Ev.Msg(assembling == true, Bytes(assembled.copyOf(assembledSize)))
@@ -374,6 +397,29 @@ private class RowRun(
             },
         )
     private var finLast = false
+    private var msgRsv1 = false
+    private val inflater = newInflater()
+    private var compressedEchoes = 0
+    private var plainEchoes = 0
+
+    /** The echo of a compressed case: inflated (as the server would) if it came with RSV1, and judged by length and hash. */
+    private fun inflatedDigest(): Ev {
+        val binary = assembling == true
+        if (!msgRsv1) {
+            plainEchoes++
+            var h = DIGEST_BASIS
+            for (k in 0 until assembledSize) h = (h xor (assembled[k].toLong() and 0xFF)) * DIGEST_PRIME
+            return Ev.Digest(binary, assembledSize.toLong(), h)
+        }
+        compressedEchoes++
+        val out = Growable(BufferFactory.managed(), 1024, Long.MAX_VALUE)
+        val withTail = assembled.copyOf(assembledSize + 4)
+        byteArrayOf(0, 0, -1, -1).copyInto(withTail, assembledSize)
+        check(inflater.inflate(withTail.buffer(), out) == WsInflater.INFLATED) { "the echo does not inflate" }
+        var h = DIGEST_BASIS
+        for (k in 0 until out.writeAt) h = (h xor (out.buffer[k].toLong() and 0xFF)) * DIGEST_PRIME
+        return Ev.Digest(binary, out.writeAt.toLong(), h)
+    }
     private var digest = DIGEST_BASIS
     private var digested = 0L
 }
@@ -391,6 +437,12 @@ internal fun judge(
     val answer = seen.clientClose ?: return Behavior.Failed(Why.NoCloseFromClient)
     val code = answer.code
     if (code != null && code !in close.codes) return Behavior.Failed(Why.WrongCode(code, close.codes))
+    row.deflate?.let {
+        val deflates = it.clientBits >= narrowestWindow
+        if (deflates && seen.plainEchoes != 0 || !deflates && seen.compressedEchoes != 0) {
+            return Behavior.Failed(Why.Compression(seen.compressedEchoes, seen.plainEchoes, deflates))
+        }
+    }
     return if (strict) Behavior.Ok else Behavior.NonStrict
 }
 
@@ -444,4 +496,11 @@ internal fun encodeHeader(
         n <= 0xFFFF -> byteArrayOf(b0.toByte(), 126, (n shr 8).toByte(), n.toByte())
         else -> byteArrayOf(b0.toByte(), 127, 0, 0, 0, 0, (n shr 24).toByte(), (n shr 16).toByte(), (n shr 8).toByte(), n.toByte())
     }
+}
+
+/** The connection under test: open, with the compression a compressed case's 101 settles. */
+private fun openRig(row: AutobahnRow): Rig {
+    val request = WsRequest("example.com", "/chat").withBoundary(WsBoundary.AtMark)
+    val deflate = row.deflate ?: return Rig(request).open()
+    return Rig(request.withCompression(PerMessageDeflate.Default)).open("Sec-WebSocket-Extensions: ${deflate.response}\r\n")
 }

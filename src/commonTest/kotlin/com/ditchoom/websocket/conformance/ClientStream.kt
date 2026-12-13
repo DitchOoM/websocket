@@ -5,6 +5,7 @@ internal interface FrameSink {
     fun begin(
         opcode: Int,
         fin: Boolean,
+        rsv1: Boolean,
         length: Long,
     )
 
@@ -77,7 +78,7 @@ internal class ClientStream(
             head.copyInto(mask, 0, at, at + 4)
             maskAt = 0
         }
-        sink.begin(head[0].toInt() and 0x0F, head[0].toInt() and 0x80 != 0, len)
+        sink.begin(head[0].toInt() and 0x0F, head[0].toInt() and 0x80 != 0, head[0].toInt() and 0x40 != 0, len)
         left = len
         if (len == 0L) close()
     }

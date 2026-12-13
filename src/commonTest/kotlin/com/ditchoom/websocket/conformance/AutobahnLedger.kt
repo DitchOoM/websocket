@@ -28,6 +28,9 @@ internal val autobahnPinned: List<AutobahnId> =
         // 9.1 and 9.2 whole messages, 9.3 and 9.4 fragments, 9.5 and 9.6 small writes, 9.7 and 9.8 round trips
         group("9.", 6, 6, 9, 9, 6, 6, 6, 6)
         add(AutobahnId.of("10.1.1"))
+        // 12.1-12.5 five test files under the default accept, 13.1-13.7 the JSON under seven accepts; 18 message sizes each
+        group("12.", 18, 18, 18, 18, 18)
+        group("13.", 18, 18, 18, 18, 18, 18, 18)
     }
 
 /** Autobahn's own case number of the first case of each of these, as the old AutobahnCase*Tests ranges give them. */
@@ -48,10 +51,10 @@ internal val autobahnAnchors: Map<String, Int> =
     )
 
 /** Every row of every section. */
-internal val allRows: List<AutobahnRow> by lazy { (autobahnRows + autobahnRows9).sortedBy { it.id } }
+internal val allRows: List<AutobahnRow> by lazy { (autobahnRows + autobahnRows9 + autobahnRows12 + autobahnRows13).sortedBy { it.id } }
 
 /** The sections the tables cover, each one table of rows (and its framed twin). */
-internal val autobahnSections: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 9, 10)
+internal val autobahnSections: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 13)
 
 /** One table of the Autobahn rows: [name] is what the ledger names, [framed] the twin read frame by frame. */
 internal class TableSpec(
@@ -64,11 +67,17 @@ internal class TableSpec(
 private val section9Tables = listOf("autobahn-9-whole" to listOf(1, 2), "autobahn-9-fragments" to listOf(3, 4), "autobahn-9-writes" to listOf(5, 6), "autobahn-9-roundtrips" to listOf(7, 8))
 
 internal fun tableName(id: AutobahnId): String =
-    if (id.parts.first() == 9) section9Tables.first { id.parts[1] in it.second }.first else "autobahn-${id.parts.first()}"
+    when (id.parts.first()) {
+        9 -> section9Tables.first { id.parts[1] in it.second }.first
+        12, 13 -> "autobahn-${id.parts[0]}.${id.parts[1]}"
+        else -> "autobahn-${id.parts.first()}"
+    }
 
 internal val autobahnSpecs: List<TableSpec> =
-    autobahnSections.filter { it != 9 }.flatMap { listOf(TableSpec("autobahn-$it", sectionRows(it)), TableSpec("autobahn-$it", sectionRows(it), framed = true)) } +
-        section9Tables.map { (name, subs) -> TableSpec(name, sectionRows(9).filter { it.id.parts[1] in subs }) }
+    autobahnSections.filter { it != 9 && it != 12 && it != 13 }.flatMap { listOf(TableSpec("autobahn-$it", sectionRows(it)), TableSpec("autobahn-$it", sectionRows(it), framed = true)) } +
+        section9Tables.map { (name, subs) -> TableSpec(name, sectionRows(9).filter { it.id.parts[1] in subs }) } +
+        (1..5).map { TableSpec("autobahn-12.$it", sectionRows(12).filter { r -> r.id.parts[1] == it }) } +
+        (1..7).map { TableSpec("autobahn-13.$it", sectionRows(13).filter { r -> r.id.parts[1] == it }) }
 
 internal fun tableOf(spec: TableSpec): AutobahnTable = tableOf(spec.name, spec.rows, spec.framed)
 
