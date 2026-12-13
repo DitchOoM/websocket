@@ -179,7 +179,11 @@ private fun MutableList<AutobahnRow>.reservedBits() {
     val bin = cat(0x00, 0xFF, 0xFE, 0xFD, 0xFC, 0xFB, 0x00, 0xFF)
     case("3.1", "Send small text message with RSV = 1.", fails(1002)) { frame(1, hw, rsv = 1) }
     for ((id, rsv, chop) in listOf(Triple("3.2", 2, null), Triple("3.3", 3, null), Triple("3.4", 4, 1))) {
-        case(id, "Send small text message, then again with RSV = $rsv, then a ping.", fails(1002, Msg(false, hw), nonStrict = listOf(emptyList()))) {
+        case(
+            id,
+            "Send small text message, then again with RSV = $rsv, then a ping.",
+            fails(1002, Msg(false, hw), nonStrict = listOf(emptyList())),
+        ) {
             frame(1, hw, chop = chop)
             frame(1, hw, rsv = rsv, chop = chop)
             frame(9, chop = chop)
@@ -207,7 +211,11 @@ private fun MutableList<AutobahnRow>.opcodes() {
         Quad("4.2.4", 14, hw, null),
         Quad("4.2.5", 15, hw, 1),
     )) {
-        case(id, "Send small text message, then a frame with reserved opcode $opcode, then a ping.", fails(1002, Msg(false, hw), nonStrict = listOf(emptyList()))) {
+        case(
+            id,
+            "Send small text message, then a frame with reserved opcode $opcode, then a ping.",
+            fails(1002, Msg(false, hw), nonStrict = listOf(emptyList())),
+        ) {
             frame(1, hw, chop = chop)
             frame(opcode, payload, chop = chop)
             frame(9, chop = chop)
@@ -247,7 +255,12 @@ private fun MutableList<AutobahnRow>.fragmentation() {
         }
     }
     for ((id, chop) in listOf("5.6" to null, "5.7" to null, "5.8" to 1)) {
-        case(id, "Send text message fragmented into 2 fragments, one ping in between.", echoes(Pong(ping), Msg(false, whole)), Tail.CloseAfter) {
+        case(
+            id,
+            "Send text message fragmented into 2 fragments, one ping in between.",
+            echoes(Pong(ping), Msg(false, whole)),
+            Tail.CloseAfter,
+        ) {
             frame(1, f1, fin = false, chop = chop)
             frame(9, ping, chop = chop)
             frame(0, f2, chop = chop)
@@ -268,7 +281,11 @@ private fun MutableList<AutobahnRow>.fragmentation() {
             frame(1, hello, chop = chop)
         }
     }
-    case("5.15", "Text message in 2 fragments, then a continuation with nothing to continue, then text.", fails(1002, Msg(false, whole), nonStrict = listOf(emptyList()))) {
+    case(
+        "5.15",
+        "Text message in 2 fragments, then a continuation with nothing to continue, then text.",
+        fails(1002, Msg(false, whole), nonStrict = listOf(emptyList())),
+    ) {
         frame(1, f1, fin = false)
         frame(0, f2)
         frame(0, f3, fin = false)
@@ -294,7 +311,12 @@ private fun MutableList<AutobahnRow>.fragmentation() {
     }
     val pings = listOf("pongme 1!".bytes(), "pongme 2!".bytes())
     for (id in listOf("5.19", "5.20")) {
-        case(id, "A fragmented text message with pings in between, a pause in the middle.", echoes(Pong(pings[0]), Pong(pings[1]), Msg(false, cat(f1, f2, f3, f4, f5))), Tail.CloseAfter) {
+        case(
+            id,
+            "A fragmented text message with pings in between, a pause in the middle.",
+            echoes(Pong(pings[0]), Pong(pings[1]), Msg(false, cat(f1, f2, f3, f4, f5))),
+            Tail.CloseAfter,
+        ) {
             frame(1, f1, fin = false)
             frame(0, f2, fin = false)
             frame(9, pings[0])
@@ -327,21 +349,40 @@ private fun MutableList<AutobahnRow>.utf8() {
     case("6.2.1", "Send a valid UTF-8 text message in one fragment.", echoes(Msg(false, valid)), Tail.CloseAfter) { message(valid) }
     val p1 = "Hello-µ@ßöä".bytes()
     val p2 = "üàá-UTF-8!!".bytes()
-    case("6.2.2", "Send a valid UTF-8 text message in two fragments (fragmented on code point).", echoes(Msg(false, cat(p1, p2))), Tail.CloseAfter) {
+    case(
+        "6.2.2",
+        "Send a valid UTF-8 text message in two fragments (fragmented on code point).",
+        echoes(Msg(false, cat(p1, p2))),
+        Tail.CloseAfter,
+    ) {
         frame(1, p1, fin = false)
         frame(0, p2)
     }
-    case("6.2.3", "Send a valid UTF-8 text message in fragments of 1 octet (fragmented on code point).", echoes(Msg(false, valid)), Tail.CloseAfter) {
+    case(
+        "6.2.3",
+        "Send a valid UTF-8 text message in fragments of 1 octet (fragmented on code point).",
+        echoes(Msg(false, valid)),
+        Tail.CloseAfter,
+    ) {
         message(valid, fragment = 1)
     }
-    case("6.2.4", "Send a valid UTF-8 text message in fragments of 1 octet, frames ending inside code points.", echoes(Msg(false, vss)), Tail.CloseAfter) {
+    case(
+        "6.2.4",
+        "Send a valid UTF-8 text message in fragments of 1 octet, frames ending inside code points.",
+        echoes(Msg(false, vss)),
+        Tail.CloseAfter,
+    ) {
         message(vss, fragment = 1)
     }
     val bad1 = vss
     val bad2 = cat(0xED, 0xA0, 0x80)
     val bad3 = cat(0x65, 0x64, 0x69, 0x74, 0x65, 0x64)
     case("6.3.1", "Send invalid UTF-8 text message unfragmented.", invalid1007()) { message(cat(bad1, bad2, bad3)) }
-    case("6.3.2", "Send invalid UTF-8 text message in fragments of 1 octet.", invalid1007()) { message(cat(bad1, bad2, bad3), fragment = 1) }
+    case(
+        "6.3.2",
+        "Send invalid UTF-8 text message in fragments of 1 octet.",
+        invalid1007(),
+    ) { message(cat(bad1, bad2, bad3), fragment = 1) }
 
     // 6.4.x: fail fast. The invalid byte is the 13th (0x90 of f4 90 80 80); the client must have closed before the
     // second wait is over (strict), or at least before the end (non-strict).
@@ -350,7 +391,12 @@ private fun MutableList<AutobahnRow>.utf8() {
     val q3 = cat(0x65, 0x64, 0x69, 0x74, 0x65, 0x64)
     val all = cat(q1, q2, q3)
     val failFast =
-        Expect(listOf(Ev.Timeout("A")), listOf(listOf(Ev.Timeout("A"), Ev.Timeout("B"))), CloseExpect.Required(false, listOf(1007), false, failFast = true))
+        Expect(
+            listOf(Ev.Timeout("A")),
+            listOf(listOf(Ev.Timeout("A"), Ev.Timeout("B"))),
+            CloseExpect.Required(false, listOf(1007), false, failFast = true),
+        )
+
     fun part(
         from: Int,
         to: Int,
@@ -398,9 +444,15 @@ private fun MutableList<AutobahnRow>.utf8Sequences() {
         sequences.forEachIndexed { j, (valid, payload) ->
             val id = "6.$groupNo.${j + 1}"
             if (valid) {
-                case(id, "Send a text message with payload which is valid UTF-8 in one fragment.", echoes(Msg(false, payload)), Tail.Drop) { message(payload) }
+                case(id, "Send a text message with payload which is valid UTF-8 in one fragment.", echoes(Msg(false, payload)), Tail.Drop) {
+                    message(payload)
+                }
             } else {
-                case(id, "Send a text message with payload which is not valid UTF-8 in one fragment.", fails(1007, failFast = true)) { message(payload) }
+                case(
+                    id,
+                    "Send a text message with payload which is not valid UTF-8 in one fragment.",
+                    fails(1007, failFast = true),
+                ) { message(payload) }
             }
         }
         groupNo++
@@ -410,7 +462,13 @@ private fun MutableList<AutobahnRow>.utf8Sequences() {
 
     fun x(vararg p: Any) = false to cat(*p)
     // 1 some correct UTF-8 text
-    group(v("hello", 0x24, "world"), v("hello", 0xC2, 0xA2, "world"), v("hello", 0xE2, 0x82, 0xAC, "world"), v("hello", 0xF0, 0xA4, 0xAD, 0xA2, "world"), true to vss)
+    group(
+        v("hello", 0x24, "world"),
+        v("hello", 0xC2, 0xA2, "world"),
+        v("hello", 0xE2, 0x82, 0xAC, "world"),
+        v("hello", 0xF0, 0xA4, 0xAD, 0xA2, "world"),
+        true to vss,
+    )
     // all prefixes of a valid string: valid where the prefix ends on a code point
     val boundaries = setOf(2, 5, 7, 9, 11)
     group(*(1..vss.size).map { (it in boundaries) to Bytes(vss.b.copyOfRange(0, it)) }.toTypedArray())
@@ -463,9 +521,27 @@ private fun MutableList<AutobahnRow>.utf8Sequences() {
     group(false to cat(*missing.toTypedArray()))
     group(x(0xFE), x(0xFF), x(0xFE, 0xFE, 0xFF, 0xFF))
     // 4.1 overlong ASCII, 4.2 maximum overlong, 4.3 overlong NUL
-    group(x(0xC0, 0xAF), x(0xE0, 0x80, 0xAF), x(0xF0, 0x80, 0x80, 0xAF), x(0xF8, 0x80, 0x80, 0x80, 0xAF), x(0xFC, 0x80, 0x80, 0x80, 0x80, 0xAF))
-    group(x(0xC1, 0xBF), x(0xE0, 0x9F, 0xBF), x(0xF0, 0x8F, 0xBF, 0xBF), x(0xF8, 0x87, 0xBF, 0xBF, 0xBF), x(0xFC, 0x83, 0xBF, 0xBF, 0xBF, 0xBF))
-    group(x(0xC0, 0x80), x(0xE0, 0x80, 0x80), x(0xF0, 0x80, 0x80, 0x80), x(0xF8, 0x80, 0x80, 0x80, 0x80), x(0xFC, 0x80, 0x80, 0x80, 0x80, 0x80))
+    group(
+        x(0xC0, 0xAF),
+        x(0xE0, 0x80, 0xAF),
+        x(0xF0, 0x80, 0x80, 0xAF),
+        x(0xF8, 0x80, 0x80, 0x80, 0xAF),
+        x(0xFC, 0x80, 0x80, 0x80, 0x80, 0xAF),
+    )
+    group(
+        x(0xC1, 0xBF),
+        x(0xE0, 0x9F, 0xBF),
+        x(0xF0, 0x8F, 0xBF, 0xBF),
+        x(0xF8, 0x87, 0xBF, 0xBF, 0xBF),
+        x(0xFC, 0x83, 0xBF, 0xBF, 0xBF, 0xBF),
+    )
+    group(
+        x(0xC0, 0x80),
+        x(0xE0, 0x80, 0x80),
+        x(0xF0, 0x80, 0x80, 0x80),
+        x(0xF8, 0x80, 0x80, 0x80, 0x80),
+        x(0xFC, 0x80, 0x80, 0x80, 0x80, 0x80),
+    )
     // 5.1 single UTF-16 surrogates, 5.2 paired
     group(
         x(0xED, 0xA0, 0x80),
@@ -501,7 +577,15 @@ private fun MutableList<AutobahnRow>.utf8Sequences() {
     }
     group(*nonCharacters.toTypedArray())
     // specials
-    group(v(0xEF, 0xBF, 0xB9), v(0xEF, 0xBF, 0xBA), v(0xEF, 0xBF, 0xBB), v(0xEF, 0xBF, 0xBC), v(0xEF, 0xBF, 0xBD), v(0xEF, 0xBF, 0xBE), v(0xEF, 0xBF, 0xBF))
+    group(
+        v(0xEF, 0xBF, 0xB9),
+        v(0xEF, 0xBF, 0xBA),
+        v(0xEF, 0xBF, 0xBB),
+        v(0xEF, 0xBF, 0xBC),
+        v(0xEF, 0xBF, 0xBD),
+        v(0xEF, 0xBF, 0xBE),
+        v(0xEF, 0xBF, 0xBF),
+    )
 }
 
 // ── 7 Close handling ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -539,26 +623,51 @@ private fun MutableList<AutobahnRow>.closeHandling() {
         close(closeBody(1000))
         frame(9)
     }
-    case("7.3.1", "Send a close frame with payload length 0 (no close code, no close reason).", closedFirst(listOf(1000), true), autoClose = false) {
+    case(
+        "7.3.1",
+        "Send a close frame with payload length 0 (no close code, no close reason).",
+        closedFirst(listOf(1000), true),
+        autoClose = false,
+    ) {
         close()
     }
     case("7.3.2", "Send a close frame with payload length 1.", closedFirst(listOf(1002), false), autoClose = false) {
         close("a".bytes())
     }
-    case("7.3.3", "Send a close frame with payload length 2 (regular close with a code).", closedFirst(listOf(1000), true), autoClose = false) {
+    case(
+        "7.3.3",
+        "Send a close frame with payload length 2 (regular close with a code).",
+        closedFirst(listOf(1000), true),
+        autoClose = false,
+    ) {
         close(closeBody(1000))
     }
     case("7.3.4", "Send a close frame with close code and close reason.", closedFirst(listOf(1000), true), autoClose = false) {
         close(closeBody(1000, hello))
     }
-    case("7.3.5", "Send a close frame with close code and close reason of maximum length (123).", closedFirst(listOf(1000), true), autoClose = false) {
+    case(
+        "7.3.5",
+        "Send a close frame with close code and close reason of maximum length (123).",
+        closedFirst(listOf(1000), true),
+        autoClose = false,
+    ) {
         close(closeBody(1000, fill('*'.code, 123)))
     }
-    case("7.3.6", "Send a close frame with close code and a close reason too long (124).", closedFirst(listOf(1002), false), autoClose = false) {
+    case(
+        "7.3.6",
+        "Send a close frame with close code and a close reason too long (124).",
+        closedFirst(listOf(1002), false),
+        autoClose = false,
+    ) {
         close(closeBody(1000, fill('*'.code, 124)))
     }
     case("7.5.1", "Send a close frame with invalid UTF8 payload.", closedFirst(listOf(1002, 1007), false), autoClose = false) {
-        close(closeBody(1000, cat(0xCE, 0xBA, 0xE1, 0xBD, 0xB9, 0xCF, 0x83, 0xCE, 0xBC, 0xCE, 0xB5, 0xED, 0xA0, 0x80, 0x65, 0x64, 0x69, 0x74, 0x65, 0x64)))
+        close(
+            closeBody(
+                1000,
+                cat(0xCE, 0xBA, 0xE1, 0xBD, 0xB9, 0xCF, 0x83, 0xCE, 0xBC, 0xCE, 0xB5, 0xED, 0xA0, 0x80, 0x65, 0x64, 0x69, 0x74, 0x65, 0x64),
+            ),
+        )
     }
     listOf(1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 3000, 3999, 4000, 4999).forEachIndexed { i, code ->
         case("7.7.${i + 1}", "Send close with valid close code $code.", closedFirst(listOf(1000, code), true), autoClose = false) {

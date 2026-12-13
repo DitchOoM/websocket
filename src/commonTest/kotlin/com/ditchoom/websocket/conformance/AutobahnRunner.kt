@@ -2,6 +2,8 @@ package com.ditchoom.websocket.conformance
 
 import com.ditchoom.sansio.Mark
 import com.ditchoom.websocket.Rig
+import com.ditchoom.websocket.WsBoundary
+import com.ditchoom.websocket.WsRequest
 import com.ditchoom.websocket.parseClientFrames
 import com.ditchoom.websocket.toBytes
 import kotlin.random.Random
@@ -70,6 +72,7 @@ internal sealed interface Why {
 }
 
 private const val ROOM = 1024 * 1024
+private const val PIECE = 8 * 1024
 
 private class Chunk(
     val bytes: ByteArray,
@@ -128,7 +131,8 @@ private class RowRun(
     val row: AutobahnRow,
     val plan: Plan,
 ) {
-    private val rig = Rig().open()
+    // AtMark: an echo longer than the harness's write buffer goes out in pieces of one message; the hold bound fits 256 KiB
+    private val rig = Rig(WsRequest("example.com", "/chat").withBoundary(WsBoundary.AtMark), holdBound = 1024 * 1024).open()
     private val events = ArrayList<Ev>()
     private var clientClose: ClientClose? = null
     private var serverClosed = false
@@ -223,7 +227,14 @@ private class RowRun(
             Plan.ByStep ->
                 burst.flatMap { c ->
                     val chop = c.chop
-                    if (chop == null || c.bytes.size <= chop) listOf(c.bytes) else c.bytes.toList().chunked(chop).map { it.toByteArray() }
+                    if (chop == null || c.bytes.size <= chop) {
+                        listOf(c.bytes)
+                    } else {
+                        c.bytes
+                            .toList()
+                            .chunked(chop)
+                            .map { it.toByteArray() }
+                    }
                 }
         }
     }
@@ -236,7 +247,18 @@ private class RowRun(
         while (echoed < above.messageBytes.size) {
             val at = echoed++
             rig.carrier.sending(above.messages[at].first)
-            above.sends += above.messageBytes[at] to Mark.EndOfMessage
+            val bytes = above.messageBytes[at]
+            var from = 0
+            while (from < bytes.size) {
+                val to = minOf(from + PIECE, bytes.size)
+                above.sends += bytes.copyOfRange(from, to) to (if (to == bytes.size) Mark.EndOfMessage else Mark.None)
+                from = to
+                // one piece a flush: the harness's write buffer holds one flush's output
+                rig.h.room(ROOM)
+                rig.h.flush()
+                drain()
+            }
+            if (bytes.isEmpty()) above.sends += bytes to Mark.EndOfMessage
             queued = true
         }
         if (queued) {
@@ -266,7 +288,14 @@ private class RowRun(
                 10 -> events += Ev.Pong(Bytes(f.payload))
                 8 ->
                     if (clientClose == null) {
-                        val code = if (f.payload.size >= 2) (f.payload[0].toInt() and 0xFF shl 8) or (f.payload[1].toInt() and 0xFF) else null
+                        val code =
+                            if (f.payload.size >=
+                                2
+                            ) {
+                                (f.payload[0].toInt() and 0xFF shl 8) or (f.payload[1].toInt() and 0xFF)
+                            } else {
+                                null
+                            }
                         clientClose = ClientClose(code, Bytes(f.payload.copyOfRange(minOf(2, f.payload.size), f.payload.size)))
                     }
             }
