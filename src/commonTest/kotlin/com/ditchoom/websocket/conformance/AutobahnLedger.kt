@@ -64,7 +64,13 @@ internal class TableSpec(
 )
 
 /** Section 9 is four tables, by what each measures: its megabytes whole, in fragments, in small writes, and its round trips. */
-private val section9Tables = listOf("autobahn-9-whole" to listOf(1, 2), "autobahn-9-fragments" to listOf(3, 4), "autobahn-9-writes" to listOf(5, 6), "autobahn-9-roundtrips" to listOf(7, 8))
+private val section9Tables =
+    listOf(
+        "autobahn-9-whole" to listOf(1, 2),
+        "autobahn-9-fragments" to listOf(3, 4),
+        "autobahn-9-writes" to listOf(5, 6),
+        "autobahn-9-roundtrips" to listOf(7, 8),
+    )
 
 internal fun tableName(id: AutobahnId): String =
     when (id.parts.first()) {
@@ -74,7 +80,10 @@ internal fun tableName(id: AutobahnId): String =
     }
 
 internal val autobahnSpecs: List<TableSpec> =
-    autobahnSections.filter { it != 9 && it != 12 && it != 13 }.flatMap { listOf(TableSpec("autobahn-$it", sectionRows(it)), TableSpec("autobahn-$it", sectionRows(it), framed = true)) } +
+    autobahnSections
+        .filter {
+            it != 9 && it != 12 && it != 13
+        }.flatMap { listOf(TableSpec("autobahn-$it", sectionRows(it)), TableSpec("autobahn-$it", sectionRows(it), framed = true)) } +
         section9Tables.map { (name, subs) -> TableSpec(name, sectionRows(9).filter { it.id.parts[1] in subs }) } +
         (1..5).map { TableSpec("autobahn-12.$it", sectionRows(12).filter { r -> r.id.parts[1] == it }) } +
         (1..7).map { TableSpec("autobahn-13.$it", sectionRows(13).filter { r -> r.id.parts[1] == it }) }

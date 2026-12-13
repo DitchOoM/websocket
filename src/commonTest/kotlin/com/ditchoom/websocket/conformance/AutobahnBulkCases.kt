@@ -60,7 +60,14 @@ private fun bulkRow(
     bulk,
 )
 
-private fun size(n: Int): String = if (n >= MIB) "${n / MIB}M" else if (n >= KIB) "${n / KIB}k" else "$n"
+private fun size(n: Int): String =
+    if (n >= MIB) {
+        "${n / MIB}M"
+    } else if (n >= KIB) {
+        "${n / KIB}k"
+    } else {
+        "$n"
+    }
 
 /** The 54 cases of section 9, in the testsuite's order. */
 internal val autobahnRows9: List<AutobahnRow> by lazy {
@@ -90,7 +97,14 @@ internal val autobahnRows9: List<AutobahnRow> by lazy {
             val hashes = PrefixHashes(pattern)
             chops.forEachIndexed { i, c ->
                 val kind = if (binary) "binary" else "text"
-                add(bulkRow("9.$group.${i + 1}", "Send $kind message of 1M in writes of $c octets.", Bulk(binary, pattern, MIB, null, c), hashes))
+                add(
+                    bulkRow(
+                        "9.$group.${i + 1}",
+                        "Send $kind message of 1M in writes of $c octets.",
+                        Bulk(binary, pattern, MIB, null, c),
+                        hashes,
+                    ),
+                )
             }
         }
         // 9.7 text and 9.8 binary: 1000 messages of 0, 16, 64, 256, 1024 and 4096 octets, each sent when the last was echoed

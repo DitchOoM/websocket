@@ -53,29 +53,29 @@ internal class Autobahn7FramedTest : AutobahnTable("autobahn-7", sectionRows(7),
 
 internal class Autobahn10FramedTest : AutobahnTable("autobahn-10", sectionRows(10), framed = true)
 
-internal class Autobahn12_1Test : AutobahnTable("autobahn-12.1", sectionRows(12).filter { it.id.parts[1] == 1 })
+internal class Autobahn12Part1Test : AutobahnTable("autobahn-12.1", sectionRows(12).filter { it.id.parts[1] == 1 })
 
-internal class Autobahn12_2Test : AutobahnTable("autobahn-12.2", sectionRows(12).filter { it.id.parts[1] == 2 })
+internal class Autobahn12Part2Test : AutobahnTable("autobahn-12.2", sectionRows(12).filter { it.id.parts[1] == 2 })
 
-internal class Autobahn12_3Test : AutobahnTable("autobahn-12.3", sectionRows(12).filter { it.id.parts[1] == 3 })
+internal class Autobahn12Part3Test : AutobahnTable("autobahn-12.3", sectionRows(12).filter { it.id.parts[1] == 3 })
 
-internal class Autobahn12_4Test : AutobahnTable("autobahn-12.4", sectionRows(12).filter { it.id.parts[1] == 4 })
+internal class Autobahn12Part4Test : AutobahnTable("autobahn-12.4", sectionRows(12).filter { it.id.parts[1] == 4 })
 
-internal class Autobahn12_5Test : AutobahnTable("autobahn-12.5", sectionRows(12).filter { it.id.parts[1] == 5 })
+internal class Autobahn12Part5Test : AutobahnTable("autobahn-12.5", sectionRows(12).filter { it.id.parts[1] == 5 })
 
-internal class Autobahn13_1Test : AutobahnTable("autobahn-13.1", sectionRows(13).filter { it.id.parts[1] == 1 })
+internal class Autobahn13Part1Test : AutobahnTable("autobahn-13.1", sectionRows(13).filter { it.id.parts[1] == 1 })
 
-internal class Autobahn13_2Test : AutobahnTable("autobahn-13.2", sectionRows(13).filter { it.id.parts[1] == 2 })
+internal class Autobahn13Part2Test : AutobahnTable("autobahn-13.2", sectionRows(13).filter { it.id.parts[1] == 2 })
 
-internal class Autobahn13_3Test : AutobahnTable("autobahn-13.3", sectionRows(13).filter { it.id.parts[1] == 3 })
+internal class Autobahn13Part3Test : AutobahnTable("autobahn-13.3", sectionRows(13).filter { it.id.parts[1] == 3 })
 
-internal class Autobahn13_4Test : AutobahnTable("autobahn-13.4", sectionRows(13).filter { it.id.parts[1] == 4 })
+internal class Autobahn13Part4Test : AutobahnTable("autobahn-13.4", sectionRows(13).filter { it.id.parts[1] == 4 })
 
-internal class Autobahn13_5Test : AutobahnTable("autobahn-13.5", sectionRows(13).filter { it.id.parts[1] == 5 })
+internal class Autobahn13Part5Test : AutobahnTable("autobahn-13.5", sectionRows(13).filter { it.id.parts[1] == 5 })
 
-internal class Autobahn13_6Test : AutobahnTable("autobahn-13.6", sectionRows(13).filter { it.id.parts[1] == 6 })
+internal class Autobahn13Part6Test : AutobahnTable("autobahn-13.6", sectionRows(13).filter { it.id.parts[1] == 6 })
 
-internal class Autobahn13_7Test : AutobahnTable("autobahn-13.7", sectionRows(13).filter { it.id.parts[1] == 7 })
+internal class Autobahn13Part7Test : AutobahnTable("autobahn-13.7", sectionRows(13).filter { it.id.parts[1] == 7 })
 
 /** The kit's coverage check: the pinned case list is accounted for exactly, and every in-process entry names a live row. */
 internal class AutobahnLedgerTest : LedgerSuite() {

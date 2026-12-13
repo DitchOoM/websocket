@@ -57,7 +57,14 @@ internal class ClientStream(
     private fun headNeed(): Int {
         if (headHave < 2) return 2
         val code = head[1].toInt() and 0x7F
-        val ext = if (code == 126) 2 else if (code == 127) 8 else 0
+        val ext =
+            if (code == 126) {
+                2
+            } else if (code == 127) {
+                8
+            } else {
+                0
+            }
         return 2 + ext + if (head[1].toInt() and 0x80 != 0) 4 else 0
     }
 

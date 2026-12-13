@@ -1,9 +1,9 @@
 package com.ditchoom.websocket
 
-import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.PlatformBuffer
+import com.ditchoom.buffer.bytes
 import java.io.File
 import java.lang.management.ManagementFactory
 import java.nio.ByteBuffer

@@ -1,7 +1,7 @@
 package com.ditchoom.websocket
 
-import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.bytes
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Limit
 import com.ditchoom.sansio.Inlet

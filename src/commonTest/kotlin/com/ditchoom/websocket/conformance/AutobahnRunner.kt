@@ -1,20 +1,19 @@
 package com.ditchoom.websocket.conformance
 
-import com.ditchoom.sansio.Mark
+import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.managed
-import com.ditchoom.sansio.testkit.conformance.Step as KitStep
-import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.websocket.Growable
 import com.ditchoom.websocket.PerMessageDeflate
 import com.ditchoom.websocket.Rig
-import com.ditchoom.websocket.WsInflater
-import com.ditchoom.websocket.narrowestWindow
-import com.ditchoom.websocket.newInflater
 import com.ditchoom.websocket.WsBoundary
+import com.ditchoom.websocket.WsInflater
 import com.ditchoom.websocket.WsRequest
 import com.ditchoom.websocket.buffer
+import com.ditchoom.websocket.narrowestWindow
+import com.ditchoom.websocket.newInflater
 import com.ditchoom.websocket.toBytes
+import com.ditchoom.sansio.testkit.conformance.Step as KitStep
 
 /** The first close frame the client wrote. [code] is null for an empty close payload. */
 internal class ClientClose(
@@ -94,7 +93,6 @@ internal fun encode(f: Step.Frame): ByteArray {
         }
     return head + f.payload.b
 }
-
 
 /** What the fuzzingserver writes in one burst (between two of its waits): [closing] when a close frame is among them. */
 internal class Burst(
@@ -364,7 +362,11 @@ private class RowRun(
                         digest = h
                         digested += length
                     } else {
-                        if (assembledSize + length > assembled.size) assembled = assembled.copyOf(maxOf(assembledSize + length, assembled.size * 2))
+                        if (assembledSize + length >
+                            assembled.size
+                        ) {
+                            assembled = assembled.copyOf(maxOf(assembledSize + length, assembled.size * 2))
+                        }
                         bytes.copyInto(assembled, assembledSize, offset, offset + length)
                         assembledSize += length
                     }
@@ -389,7 +391,14 @@ private class RowRun(
                         10 -> events += Ev.Pong(Bytes(control.copyOf(controlSize)))
                         8 ->
                             if (clientClose == null) {
-                                val code = if (controlSize >= 2) (control[0].toInt() and 0xFF shl 8) or (control[1].toInt() and 0xFF) else null
+                                val code =
+                                    if (controlSize >=
+                                        2
+                                    ) {
+                                        (control[0].toInt() and 0xFF shl 8) or (control[1].toInt() and 0xFF)
+                                    } else {
+                                        null
+                                    }
                                 clientClose = ClientClose(code, Bytes(control.copyOfRange(minOf(2, controlSize), controlSize)))
                             }
                     }
@@ -420,6 +429,7 @@ private class RowRun(
         for (k in 0 until out.writeAt) h = (h xor (out.buffer[k].toLong() and 0xFF)) * DIGEST_PRIME
         return Ev.Digest(binary, out.writeAt.toLong(), h)
     }
+
     private var digest = DIGEST_BASIS
     private var digested = 0L
 }
@@ -452,11 +462,13 @@ internal fun bulkScript(bulk: Bulk): com.ditchoom.sansio.testkit.conformance.Scr
     val full = bulk.length / frame
     val tail = bulk.length - full * frame
     val frames = full + if (tail > 0) 1 else 0
+
     fun writes(payload: Int): Int = if (payload == 0) 0 else (bulk.chop?.let { (payload + it - 1) / it } ?: 1)
     val fullSteps = 1 + writes(frame)
-    val shared = com.ditchoom.buffer.BufferFactory
-        .managed()
-        .wrap(bulk.pattern)
+    val shared =
+        com.ditchoom.buffer.BufferFactory
+            .managed()
+            .wrap(bulk.pattern)
     val steps =
         object : AbstractList<KitStep>() {
             override val size: Int = full * fullSteps + if (tail > 0) 1 + writes(tail) else 0
@@ -481,7 +493,8 @@ internal fun bulkScript(bulk: Bulk): com.ditchoom.sansio.testkit.conformance.Scr
                 return KitStep.Peer(shared.slice())
             }
         }
-    return com.ditchoom.sansio.testkit.conformance.Script(steps)
+    return com.ditchoom.sansio.testkit.conformance
+        .Script(steps)
 }
 
 /** The bytes before a server frame's payload (server frames are never masked). */

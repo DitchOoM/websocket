@@ -2,13 +2,13 @@ package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.compression.CompressionAlgorithm
 import com.ditchoom.buffer.compression.CompressionLevel
 import com.ditchoom.buffer.compression.StreamingCompressor
 import com.ditchoom.buffer.compression.StreamingDecompressor
 import com.ditchoom.buffer.compression.WindowBits
 import com.ditchoom.buffer.compression.create
-import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.managed
 
 internal actual val narrowestWindow: Int = 9

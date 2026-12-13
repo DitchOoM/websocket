@@ -37,10 +37,11 @@ internal class TestFile(
 }
 
 private val words =
-    ("der die das und nicht ich du er sie es wir ihr mit von zu in auf fuer an bei nach aus Faust Gretchen Mephisto Studierzimmer " +
-        "Himmel Erde Geist Natur Herz Liebe Nacht Tag Stunde Augenblick verweile doch du bist so schoen Wissenschaft Philosophie " +
-        "Juristerei Medizin Theologie leider durchaus studiert muehen heisse Magister Doktor Narr arm wie zuvor schlauer")
-        .split(' ')
+    (
+        "der die das und nicht ich du er sie es wir ihr mit von zu in auf fuer an bei nach aus Faust Gretchen Mephisto Studierzimmer " +
+            "Himmel Erde Geist Natur Herz Liebe Nacht Tag Stunde Augenblick verweile doch du bist so schoen Wissenschaft Philosophie " +
+            "Juristerei Medizin Theologie leider durchaus studiert muehen heisse Magister Doktor Narr arm wie zuvor schlauer"
+    ).split(' ')
 
 private fun prose(
     random: Random,
@@ -62,7 +63,9 @@ private fun json(
     var id = 0
     while (out.length < size) {
         out.append("{\"id\":${id++},\"name\":\"${words[random.nextInt(words.size)]}-${random.nextInt(1000)}\",")
-        out.append("\"score\":${random.nextInt(100000) / 100.0},\"tags\":[\"${words[random.nextInt(words.size)]}\",\"x${random.nextInt(50)}\"],")
+        out.append(
+            "\"score\":${random.nextInt(100000) / 100.0},\"tags\":[\"${words[random.nextInt(words.size)]}\",\"x${random.nextInt(50)}\"],",
+        )
         out.append("\"active\":${random.nextBoolean()},\"nested\":{\"a\":${random.nextInt(10)},\"b\":null}},\n")
     }
     return out.substring(0, size).encodeToByteArray()
@@ -87,7 +90,18 @@ private fun bitmap(
     size: Int,
 ): ByteArray {
     val out = ByteArray(size)
-    for (i in 0 until minOf(54, size)) out[i] = (if (i == 0) 'B'.code else if (i == 1) 'M'.code else 0).toByte()
+    for (i in 0 until minOf(54, size)) {
+        out[i] =
+            (
+                if (i == 0) {
+                    'B'.code
+                } else if (i == 1) {
+                    'M'.code
+                } else {
+                    0
+                }
+            ).toByte()
+    }
     for (i in 54 until size) {
         val x = (i - 54) % 512
         val y = (i - 54) / 512
@@ -127,9 +141,24 @@ internal val testFiles: List<TestFile> =
 /** (payload length, auto-fragment size), the testsuite's `MSG_SIZES`; every case sends 1000 messages there. */
 internal val deflateSizes: List<Pair<Int, Int>> =
     listOf(
-        16 to 0, 64 to 0, 256 to 0, 1024 to 0, 4096 to 0, 8192 to 0, 16384 to 0, 32768 to 0, 65536 to 0, 131072 to 0,
-        8192 to 256, 16384 to 256, 32768 to 256, 65536 to 256, 131072 to 256,
-        131072 to 1024, 131072 to 4096, 131072 to 32768,
+        16 to 0,
+        64 to 0,
+        256 to 0,
+        1024 to 0,
+        4096 to 0,
+        8192 to 0,
+        16384 to 0,
+        32768 to 0,
+        65536 to 0,
+        131072 to 0,
+        8192 to 256,
+        16384 to 256,
+        32768 to 256,
+        65536 to 256,
+        131072 to 256,
+        131072 to 1024,
+        131072 to 4096,
+        131072 to 32768,
     )
 
 /** How many of the testsuite's 1000 messages a case sends here: about 256 KiB of them, 3 at the least. */

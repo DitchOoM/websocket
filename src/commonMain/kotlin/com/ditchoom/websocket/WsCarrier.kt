@@ -1,13 +1,13 @@
 package com.ditchoom.websocket
 
-import com.ditchoom.buffer.writeString
-import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.WriteBuffer
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.managed
+import com.ditchoom.buffer.writeString
 import com.ditchoom.http.RequestContent
 import com.ditchoom.http.ResponseEvents
 import com.ditchoom.http.h1.H1Client
