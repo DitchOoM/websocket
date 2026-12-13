@@ -5,6 +5,7 @@ package com.ditchoom.websocket
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.bytes
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Limit
 import com.ditchoom.outcome.WireCode
@@ -39,8 +40,8 @@ class EchoBrowserTest {
     private fun page(block: suspend () -> Unit): Promise<Unit> = GlobalScope.promise { withTimeout(30_000) { block() } }
 
     private fun bufferOf(bytes: ByteArray): ReadBuffer {
-        val b = BufferFactory.Default.allocate(bytes.size)
-        b.writeBytes(bytes)
+        val b = BufferFactory.Default.allocate(bytes.size.bytes)
+        b.writeBytes(bytes, 0, bytes.size)
         b.resetForRead()
         return b
     }
@@ -126,7 +127,7 @@ class EchoBrowserTest {
     @Test
     fun heldBytesPastTheBoundEndTheLinkWithOverrun() =
         page {
-            val limits = Limits.Default.withMaxHeldBytes(4L shl 20)
+            val limits = Limits.Default.withMaxHeldBytes((4L shl 20).bytes)
             WebSocket.connect(request("/flood"), WsCloseCode.Decoder, limits) { ws ->
                 ws.send("go")
                 // The server pushes 64 MiB in 1 MiB messages; nothing is received yet, so every one is held.

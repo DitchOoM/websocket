@@ -33,6 +33,17 @@ internal class Recorder : Machine {
     private var partial = ByteArray(0)
     private var partialSize = 0
 
+    /**
+     * Echo as the bytes arrive, in pieces of [echoPiece] (a message of megabytes is never held): [echoing] is told the kind of each
+     * message when its first bytes come, so the echo's kind is the message's. Off (null) by default.
+     */
+    var echoing: ((WsKind) -> Unit)? = null
+    var echoPiece = 8 * 1024
+    private var echoOpen = false
+
+    /** Bytes of echo waiting in [sends]. */
+    var queuedBytes = 0
+
     override fun onBytes(
         input: Inlet,
         mark: Mark,
@@ -40,6 +51,26 @@ internal class Recorder : Machine {
     ): Want {
         val b = input.bytes
         val n = b.remaining()
+        val echo = echoing
+        if (echo != null) {
+            if (!echoOpen) {
+                echoOpen = true
+                echo(kindOf())
+            }
+            var left = n
+            while (left > 0) {
+                val piece = minOf(left, echoPiece)
+                sends += b.readByteArray(piece).copyOf() to Mark.None
+                queuedBytes += piece
+                left -= piece
+            }
+            if (mark == Mark.EndOfMessage) {
+                sends += ByteArray(0) to Mark.EndOfMessage
+                echoOpen = false
+            }
+            if (mark == Mark.Finished) finishedSeen = true
+            return Want.More
+        }
         if (n > 0) {
             if (partialSize + n > partial.size) partial = partial.copyOf(maxOf(partialSize + n, partial.size * 2))
             val chunk = b.readByteArray(n)
@@ -62,11 +93,17 @@ internal class Recorder : Machine {
         out: Outlet,
         now: Nanos,
     ): Next {
+        var wrote = false
         while (sends.isNotEmpty()) {
-            val (bytes, mark) = sends.removeFirst()
+            val (bytes, mark) = sends.first()
             val room = out.buffer()
+            // what does not fit the room this flush lent waits for the next one
+            if (wrote && bytes.size > room.remaining()) break
+            sends.removeFirst()
+            queuedBytes -= bytes.size
             room.writeBytes(bytes, 0, bytes.size)
             if (mark != Mark.None) out.cut(mark)
+            wrote = true
         }
         if (finishOnFlush) {
             finishOnFlush = false
@@ -160,7 +197,8 @@ internal fun ByteArray.buffer(): ReadBuffer {
     return b
 }
 
-internal fun ReadBuffer.toBytes(): ByteArray = readByteArray(remaining())
+/** The unread bytes as an array of their own (on JS `readByteArray` may be a view of the buffer, which a later write would change). */
+internal fun ReadBuffer.toBytes(): ByteArray = readByteArray(remaining()).copyOf()
 
 /** A carrier over a [MachineHarness], a [Recorder] above, and the server's side of the upgrade. */
 internal class Rig(

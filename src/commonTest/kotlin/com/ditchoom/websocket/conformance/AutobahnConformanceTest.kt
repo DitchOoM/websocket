@@ -27,6 +27,14 @@ internal class Autobahn6Test : AutobahnTable("autobahn-6", sectionRows(6))
 
 internal class Autobahn7Test : AutobahnTable("autobahn-7", sectionRows(7))
 
+internal class Autobahn9WholeTest : AutobahnTable("autobahn-9-whole", sectionRows(9).filter { it.id.parts[1] in listOf(1, 2) })
+
+internal class Autobahn9FragmentsTest : AutobahnTable("autobahn-9-fragments", sectionRows(9).filter { it.id.parts[1] in listOf(3, 4) })
+
+internal class Autobahn9WritesTest : AutobahnTable("autobahn-9-writes", sectionRows(9).filter { it.id.parts[1] in listOf(5, 6) })
+
+internal class Autobahn9RoundTripsTest : AutobahnTable("autobahn-9-roundtrips", sectionRows(9).filter { it.id.parts[1] in listOf(7, 8) })
+
 internal class Autobahn10Test : AutobahnTable("autobahn-10", sectionRows(10))
 
 internal class Autobahn1FramedTest : AutobahnTable("autobahn-1", sectionRows(1), framed = true)
@@ -56,8 +64,9 @@ internal class AutobahnLedgerTest : LedgerSuite() {
         for ((text, number) in autobahnAnchors) {
             assertEquals(number, autobahnPinned.indexOf(AutobahnId.of(text)) + 1, "case number of $text")
         }
-        assertEquals(autobahnRows.size, autobahnRows.map { it.id }.toSet().size, "a row written twice")
-        val unknown = autobahnRows.map { it.id }.filter { it !in autobahnPinned }
+        assertEquals(allRows.size, allRows.map { it.id }.toSet().size, "a row written twice")
+        assertEquals(autobahnPinned.size, allRows.size, "a pinned case without a row")
+        val unknown = allRows.map { it.id }.filter { it !in autobahnPinned }
         assertTrue(unknown.isEmpty(), "rows for cases the testsuite does not have: ${unknown.map { it.text }}")
     }
 
@@ -92,5 +101,20 @@ internal class AutobahnLedgerTest : LedgerSuite() {
                 Expect(emptyList(), emptyList(), CloseExpect.Required(false, listOf(1007), false)),
             )
         assertTrue(verdict(other) is Verdict.Fails)
+        // a big message is judged by its hash: one byte of it different is a different echo
+        val big = allRows.first { it.id == AutobahnId.of("9.1.1") }
+        assertEquals(Verdict.Passes, verdict(big))
+        val digest = big.expect.ok.single() as Ev.Digest
+        val flipped =
+            AutobahnRow(
+                big.id,
+                big.what,
+                big.steps,
+                big.tail,
+                big.autoClose,
+                Expect(listOf(digest.copy(hash = digest.hash xor 1)), emptyList(), big.expect.close),
+                big.bulk,
+            )
+        assertTrue(verdict(flipped) is Verdict.Fails)
     }
 }

@@ -52,6 +52,17 @@ internal abstract class AutobahnTable(
      */
     override fun splitsOf(case: Case<Verdict>): List<Split> {
         val longest = case.script.longestPeerStep
+        // megabytes of payload, or a thousand round trips: a read cut at the first bytes of a header and of a payload, and the whole
+        val row = byId.getValue(case.id as CaseId.Autobahn)
+        if (row.bulk != null || row.steps.size > 100) {
+            // from a megabyte up a read cut inside the payload is no different from the whole (about 36 ns a byte on Kotlin/Native, per run)
+            val huge = (row.bulk?.length ?: 0) >= 1024 * 1024
+            return if (huge) {
+                listOf(Split.Whole)
+            } else {
+                listOf(Split.Whole, Split.At(1), Split.At(3), Split.At(33)) + if (longest > 65537) listOf(Split.At(65537)) else emptyList()
+            }
+        }
         if (longest <= if (framed) 256 else EXHAUSTIVE) {
             return buildList {
                 add(Split.Whole)
@@ -77,7 +88,7 @@ internal abstract class AutobahnTable(
     }
 }
 
-internal fun sectionRows(section: Int): List<AutobahnRow> = autobahnRows.filter { it.id.parts.first() == section }
+internal fun sectionRows(section: Int): List<AutobahnRow> = allRows.filter { it.id.parts.first() == section }
 
 /** A table of the given rows, for a test that builds its own. */
 internal fun tableOf(

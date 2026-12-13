@@ -2,12 +2,12 @@ package com.ditchoom.websocket.conformance
 
 import com.ditchoom.sansio.Mark
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.managed
 import com.ditchoom.sansio.testkit.conformance.Step as KitStep
 import com.ditchoom.websocket.Rig
 import com.ditchoom.websocket.WsBoundary
 import com.ditchoom.websocket.WsRequest
 import com.ditchoom.websocket.buffer
-import com.ditchoom.websocket.parseClientFrames
 import com.ditchoom.websocket.toBytes
 
 /** The first close frame the client wrote. [code] is null for an empty close payload. */
@@ -57,10 +57,11 @@ internal sealed interface Why {
     ) : Why
 }
 
-private const val ROOM = 1024 * 1024
+/** FNV-1a over the bytes of a message (64 bit): what a message too big to keep is compared by. */
+internal const val DIGEST_BASIS: Long = -3750763034362895579L
+internal const val DIGEST_PRIME: Long = 1099511628211L
 
-/** What the echo writes in one flush: the machine above fits its output in the room the carrier lends (16 KiB). */
-private const val PIECE = 8 * 1024
+private const val ROOM = 1024 * 1024
 
 /** The most one read of the link delivers: the harness's hold bound is its default 256 KiB, a read is a quarter of it. */
 private const val READ = 64 * 1024
@@ -87,6 +88,7 @@ internal class Burst(
 
 /** The bursts of [row], in order: burst `j` is written before wait `j`, and the last follows the last wait. A second close frame in a burst is never written (the fuzzingserver's state is no longer open). */
 internal fun bursts(row: AutobahnRow): List<Burst> {
+    if (row.bulk != null) return listOf(Burst(emptyList(), false))
     val out = ArrayList<Burst>()
     var frames = ArrayList<Step>()
     var closing = false
@@ -116,6 +118,16 @@ private fun ByteArray.readBuffer(): ReadBuffer = buffer()
  * the case writes in chops (framed); each of the case's waits an `advance`.
  */
 internal fun scriptOf(
+    row: AutobahnRow,
+    framed: Boolean,
+): com.ditchoom.sansio.testkit.conformance.Script =
+    if (row.bulk != null) {
+        bulkScript(row.bulk)
+    } else {
+        textScript(row, framed)
+    }
+
+private fun textScript(
     row: AutobahnRow,
     framed: Boolean,
 ): com.ditchoom.sansio.testkit.conformance.Script =
@@ -162,13 +174,12 @@ private class RowRun(
     val row: AutobahnRow,
     val played: List<KitStep>,
 ) {
-    // AtMark: an echo longer than the room the carrier lends goes out in pieces of one message (see PIECE)
+    // AtMark: an echo longer than the room the carrier lends goes out in pieces of one message (the Recorder echoes in pieces)
     private val rig = Rig(WsRequest("example.com", "/chat").withBoundary(WsBoundary.AtMark)).open()
     private val events = ArrayList<Ev>()
     private var clientClose: ClientClose? = null
     private var serverClosed = false
     private var serverClosedFirst = false
-    private var echoed = 0
     private var assembling: Boolean? = null
     private var assembled = ByteArray(0)
     private var assembledSize = 0
@@ -176,6 +187,7 @@ private class RowRun(
     init {
         rig.above.kindOf = { rig.carrier.receiving }
         rig.above.decodeText = false
+        rig.above.echoing = { kind -> rig.carrier.sending(kind) }
     }
 
     private fun isOpen() = !serverClosed && clientClose == null
@@ -196,9 +208,10 @@ private class RowRun(
                             if (clientClose == null) serverClosedFirst = true
                         }
                     }
-                    feed(step.bytes.readByteArray(step.bytes.remaining()))
+                    feed(step.bytes)
                 }
                 is KitStep.Advance -> {
+                    settle()
                     autoClose()
                     if (!isOpen()) {
                         aborted = true
@@ -210,6 +223,7 @@ private class RowRun(
                 else -> throw IllegalStateException("an Autobahn script has no $step")
             }
         }
+        settle()
         if (!aborted) {
             autoClose()
             if (row.tail == Tail.CloseAfter && isOpen()) {
@@ -236,6 +250,22 @@ private class RowRun(
     }
 
     /** A link never delivers more than one read of its buffer, whatever the script cut. */
+    private fun feed(bytes: ReadBuffer) {
+        while (bytes.remaining() > 0) {
+            val n = minOf(READ, bytes.remaining())
+            val read = bytes.slice()
+            read.setLimit(read.position() + n)
+            bytes.position(bytes.position() + n)
+            if (!rig.h.isEnded) rig.h.feed(read)
+            afterRead()
+        }
+    }
+
+    /** A bulk message is echoed when a read's worth is waiting (a frame of 64 bytes is no reason to flush); every other row, at once. */
+    private fun afterRead() {
+        if (row.bulk == null || rig.above.queuedBytes >= READ) settle() else drain()
+    }
+
     private fun feed(bytes: ByteArray) {
         var from = 0
         while (from < bytes.size) {
@@ -247,29 +277,22 @@ private class RowRun(
         }
     }
 
-    /** The machine above echoes every message; whatever the client wrote is read back as the fuzzingserver would. */
+    /** The machine above echoes every message as it arrives; whatever the client wrote is read back as the fuzzingserver would. */
     private fun settle() {
         drain()
-        var queued = false
         val above = rig.above
-        while (echoed < above.messageBytes.size) {
-            val at = echoed++
-            rig.carrier.sending(above.kinds[at])
-            val bytes = above.messageBytes[at]
-            var from = 0
-            while (from < bytes.size) {
-                val to = minOf(from + PIECE, bytes.size)
-                above.sends += bytes.copyOfRange(from, to) to (if (to == bytes.size) Mark.EndOfMessage else Mark.None)
-                from = to
-                // one piece a flush: the harness's write buffer holds one flush's output
-                rig.h.room(ROOM)
-                rig.h.flush()
-                drain()
-            }
-            if (bytes.isEmpty()) above.sends += bytes to Mark.EndOfMessage
-            queued = true
+        var flushed = false
+        // one flush writes what fits the room the carrier lends; the rest waits for the next
+        // (a carrier that has ended takes no more: what is left is dropped, as a closed connection drops it)
+        while (above.sends.isNotEmpty() && !rig.h.isEnded) {
+            val before = above.sends.size
+            rig.h.room(ROOM)
+            rig.h.flush()
+            drain()
+            flushed = true
+            if (above.sends.size >= before) break
         }
-        if (queued) {
+        if (flushed) {
             rig.h.room(ROOM)
             rig.h.flush()
             drain()
@@ -278,41 +301,81 @@ private class RowRun(
 
     private fun drain() {
         rig.h.room(ROOM)
-        for (f in parseClientFrames(rig.h.writtenBytes().toBytes())) {
-            when (f.opcode) {
-                1, 2, 0 -> {
-                    if (f.opcode != 0) {
-                        assembling = f.opcode == 2
+        val written = rig.h.writtenBytes()
+        if (written.remaining() > 0) stream.feed(written.toBytes())
+    }
+
+    private val stream =
+        ClientStream(
+            object : FrameSink {
+                private var opcode = 0
+                private var control = ByteArray(0)
+                private var controlSize = 0
+
+                override fun begin(
+                    opcode: Int,
+                    fin: Boolean,
+                    length: Long,
+                ) {
+                    this.opcode = opcode
+                    finLast = fin
+                    if (opcode == 1 || opcode == 2) {
+                        assembling = opcode == 2
                         assembledSize = 0
+                        digest = DIGEST_BASIS
+                        digested = 0L
                     }
-                    if (assembledSize + f.payload.size > assembled.size) {
-                        assembled = assembled.copyOf(maxOf(assembledSize + f.payload.size, assembled.size * 2))
-                    }
-                    f.payload.copyInto(assembled, assembledSize)
-                    assembledSize += f.payload.size
-                    if (f.fin) {
-                        events += Ev.Msg(assembling == true, Bytes(assembled.copyOf(assembledSize)))
-                        assembling = null
-                        assembledSize = 0
+                    controlSize = 0
+                    if (opcode >= 8 && control.size < length) control = ByteArray(length.toInt())
+                }
+
+                override fun payload(
+                    bytes: ByteArray,
+                    offset: Int,
+                    length: Int,
+                ) {
+                    if (opcode >= 8) {
+                        bytes.copyInto(control, controlSize, offset, offset + length)
+                        controlSize += length
+                    } else if (row.bulk != null) {
+                        var h = digest
+                        for (k in offset until offset + length) h = (h xor (bytes[k].toLong() and 0xFF)) * DIGEST_PRIME
+                        digest = h
+                        digested += length
+                    } else {
+                        if (assembledSize + length > assembled.size) assembled = assembled.copyOf(maxOf(assembledSize + length, assembled.size * 2))
+                        bytes.copyInto(assembled, assembledSize, offset, offset + length)
+                        assembledSize += length
                     }
                 }
-                9 -> events += Ev.Ping(Bytes(f.payload))
-                10 -> events += Ev.Pong(Bytes(f.payload))
-                8 ->
-                    if (clientClose == null) {
-                        val code =
-                            if (f.payload.size >=
-                                2
-                            ) {
-                                (f.payload[0].toInt() and 0xFF shl 8) or (f.payload[1].toInt() and 0xFF)
-                            } else {
-                                null
+
+                override fun end() {
+                    when (opcode) {
+                        0, 1, 2 ->
+                            if (finLast) {
+                                events +=
+                                    if (row.bulk != null) {
+                                        Ev.Digest(assembling == true, digested, digest)
+                                    } else {
+                                        Ev.Msg(assembling == true, Bytes(assembled.copyOf(assembledSize)))
+                                    }
+                                assembling = null
+                                assembledSize = 0
                             }
-                        clientClose = ClientClose(code, Bytes(f.payload.copyOfRange(minOf(2, f.payload.size), f.payload.size)))
+                        9 -> events += Ev.Ping(Bytes(control.copyOf(controlSize)))
+                        10 -> events += Ev.Pong(Bytes(control.copyOf(controlSize)))
+                        8 ->
+                            if (clientClose == null) {
+                                val code = if (controlSize >= 2) (control[0].toInt() and 0xFF shl 8) or (control[1].toInt() and 0xFF) else null
+                                clientClose = ClientClose(code, Bytes(control.copyOfRange(minOf(2, controlSize), controlSize)))
+                            }
                     }
-            }
-        }
-    }
+                }
+            },
+        )
+    private var finLast = false
+    private var digest = DIGEST_BASIS
+    private var digested = 0L
 }
 
 /** Autobahn's own pass criteria for one case (`Case.onConnectionLost`), over what the client did. */
@@ -329,4 +392,56 @@ internal fun judge(
     val code = answer.code
     if (code != null && code !in close.codes) return Behavior.Failed(Why.WrongCode(code, close.codes))
     return if (strict) Behavior.Ok else Behavior.NonStrict
+}
+
+/** The frames of [bulk] as the kit's steps, each made when asked for: a header, then the payload in its writes. */
+internal fun bulkScript(bulk: Bulk): com.ditchoom.sansio.testkit.conformance.Script {
+    val frame = bulk.fragment ?: bulk.length
+    val full = bulk.length / frame
+    val tail = bulk.length - full * frame
+    val frames = full + if (tail > 0) 1 else 0
+    fun writes(payload: Int): Int = if (payload == 0) 0 else (bulk.chop?.let { (payload + it - 1) / it } ?: 1)
+    val fullSteps = 1 + writes(frame)
+    val shared = com.ditchoom.buffer.BufferFactory
+        .managed()
+        .wrap(bulk.pattern)
+    val steps =
+        object : AbstractList<KitStep>() {
+            override val size: Int = full * fullSteps + if (tail > 0) 1 + writes(tail) else 0
+
+            override fun get(index: Int): KitStep {
+                val inFull = index < full * fullSteps
+                val f = if (inFull) index / fullSteps else full
+                val part = if (inFull) index % fullSteps else index - full * fullSteps
+                val length = if (inFull) frame else tail
+                val start = f * frame
+                val last = f == frames - 1
+                if (part == 0) {
+                    val opcode = if (f == 0) (if (bulk.binary) 2 else 1) else 0
+                    return KitStep.Peer(encodeHeader(opcode, last, length).readBuffer())
+                }
+                val chop = bulk.chop ?: length
+                val from = start + (part - 1) * chop
+                val to = minOf(start + length, from + chop)
+                shared.setLimit(bulk.pattern.size)
+                shared.position(from)
+                shared.setLimit(to)
+                return KitStep.Peer(shared.slice())
+            }
+        }
+    return com.ditchoom.sansio.testkit.conformance.Script(steps)
+}
+
+/** The bytes before a server frame's payload (server frames are never masked). */
+internal fun encodeHeader(
+    opcode: Int,
+    fin: Boolean,
+    n: Int,
+): ByteArray {
+    val b0 = (if (fin) 0x80 else 0) or opcode
+    return when {
+        n <= 125 -> byteArrayOf(b0.toByte(), n.toByte())
+        n <= 0xFFFF -> byteArrayOf(b0.toByte(), 126, (n shr 8).toByte(), n.toByte())
+        else -> byteArrayOf(b0.toByte(), 127, 0, 0, 0, 0, (n shr 24).toByte(), (n shr 16).toByte(), (n shr 8).toByte(), n.toByte())
+    }
 }

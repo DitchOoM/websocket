@@ -120,6 +120,13 @@ internal sealed interface Ev {
     data class Timeout(
         val tag: String,
     ) : Ev
+
+    /** A message too big to keep, by its [length] and its FNV-1a [hash] ([DIGEST_BASIS]). */
+    data class Digest(
+        val binary: Boolean,
+        val length: Long,
+        val hash: Long,
+    ) : Ev
 }
 
 /** The close half of a case's expectation (`expectedClose`). */
@@ -157,4 +164,18 @@ internal class AutobahnRow(
     /** False where the case sets `suppressClose`: it does its own closing. */
     val autoClose: Boolean,
     val expect: Expect,
+    /** A message of megabytes, generated and checked by hash, not held as steps and events. */
+    val bulk: Bulk? = null,
+)
+
+/**
+ * One text or binary message of [length] bytes cut from [pattern] (a repeating payload, generated once and shared by every
+ * row), written in one frame or in frames of [fragment] bytes, each frame in writes of [chop] bytes.
+ */
+internal class Bulk(
+    val binary: Boolean,
+    val pattern: ByteArray,
+    val length: Int,
+    val fragment: Int?,
+    val chop: Int?,
 )

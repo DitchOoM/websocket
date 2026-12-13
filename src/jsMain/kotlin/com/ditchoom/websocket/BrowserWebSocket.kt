@@ -4,6 +4,9 @@ import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.JsBuffer
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.bytes
+import com.ditchoom.buffer.readString
+import com.ditchoom.buffer.writeString
 import com.ditchoom.outcome.CodeDecoder
 import com.ditchoom.sansio.Limits
 import com.ditchoom.sansio.Transport
@@ -105,7 +108,7 @@ private class JsConnector(
         }
 
     private fun utf8Of(text: String): ReadBuffer {
-        val buffer = BufferFactory.Default.allocate(text.length * 3)
+        val buffer = BufferFactory.Default.allocate((text.length * 3).bytes)
         buffer.writeString(text)
         buffer.resetForRead()
         return buffer
