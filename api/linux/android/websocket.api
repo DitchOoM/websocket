@@ -272,6 +272,15 @@ public final class com/ditchoom/websocket/WsCompression$Off : com/ditchoom/webso
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/ditchoom/websocket/WsConformance : com/ditchoom/sansio/Conformance {
+	public static final field INSTANCE Lcom/ditchoom/websocket/WsConformance;
+	public fun getLeaves ()Ljava/util/List;
+	public fun getProtocol ()Ljava/lang/String;
+	public fun getTolerable ()Ljava/util/List;
+	public synthetic fun provoke (Lcom/ditchoom/sansio/Violation;)Lcom/ditchoom/buffer/ReadBuffer;
+	public fun provoke (Lcom/ditchoom/websocket/WsViolation;)Lcom/ditchoom/buffer/ReadBuffer;
+}
+
 public abstract interface class com/ditchoom/websocket/WsDialFailure : com/ditchoom/outcome/Unavailable {
 }
 
@@ -358,7 +367,9 @@ public final class com/ditchoom/websocket/WsRequest {
 	public final fun getProbeWithin-UwyO8pc ()J
 	public final fun getScheme ()Lcom/ditchoom/websocket/WsScheme;
 	public final fun getSubprotocols ()Ljava/util/List;
+	public final fun getTolerance ()Lcom/ditchoom/sansio/Tolerance;
 	public fun toString ()Ljava/lang/String;
+	public final fun tolerate (Lcom/ditchoom/sansio/Tolerable;)Lcom/ditchoom/websocket/WsRequest;
 	public final fun withBoundary-3GEbjoU (I)Lcom/ditchoom/websocket/WsRequest;
 	public final fun withCloseWithin-LRDsOJo (J)Lcom/ditchoom/websocket/WsRequest;
 	public final fun withCompression (Lcom/ditchoom/websocket/WsCompression;)Lcom/ditchoom/websocket/WsRequest;
@@ -383,7 +394,7 @@ public final class com/ditchoom/websocket/WsScheme$Secure : com/ditchoom/websock
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/ditchoom/websocket/WsViolation : com/ditchoom/outcome/End$Violated {
+public abstract class com/ditchoom/websocket/WsViolation : com/ditchoom/sansio/Violation {
 	public static final field Companion Lcom/ditchoom/websocket/WsViolation$Companion;
 	public fun getAt-Sj986dQ ()I
 	public synthetic fun getCode ()Lcom/ditchoom/outcome/WireCode;
@@ -402,10 +413,13 @@ public final class com/ditchoom/websocket/WsViolation$Companion {
 	public final fun getDataAfterClose ()Lcom/ditchoom/websocket/WsViolation;
 	public final fun getExpectedContinuation ()Lcom/ditchoom/websocket/WsViolation;
 	public final fun getInflateFailed ()Lcom/ditchoom/websocket/WsViolation;
-	public final fun getInvalidUtf8 ()Lcom/ditchoom/websocket/WsViolation;
+	public final fun getInvalidUtf8 ()Lcom/ditchoom/websocket/WsViolation$Relaxable;
 	public final fun getMaskedFrame ()Lcom/ditchoom/websocket/WsViolation;
 	public final fun getReservedBits ()Lcom/ditchoom/websocket/WsViolation;
 	public final fun getReservedOpcode ()Lcom/ditchoom/websocket/WsViolation;
 	public final fun getUnexpectedContinuation ()Lcom/ditchoom/websocket/WsViolation;
+}
+
+public final class com/ditchoom/websocket/WsViolation$Relaxable : com/ditchoom/websocket/WsViolation, com/ditchoom/sansio/Tolerable {
 }
 

@@ -122,11 +122,6 @@ public sealed class WsViolation private constructor(
     }
 }
 
-/**
- * Why the upgrade was refused: a [Rejected] answer, the call cannot succeed as sent. [Status] when the server answered
- * something other than 101; [Invalid] when it answered 101 in a way RFC 6455 §4.1 says the client must refuse.
- */
-
 /** What WebSocket declares about its violations: every leaf, and the one that may be relaxed. */
 public object WsConformance : Conformance<WsViolation> {
     override val protocol: String get() = "WebSocket"
@@ -146,6 +141,10 @@ public object WsConformance : Conformance<WsViolation> {
         )
 }
 
+/**
+ * Why the upgrade was refused: a [Rejected] answer, the call cannot succeed as sent. [Status] when the server answered
+ * something other than 101; [Invalid] when it answered 101 in a way RFC 6455 §4.1 says the client must refuse.
+ */
 public sealed interface WsRefusal : Rejected {
     /** The server answered [status] instead of 101, with [reason] as its text, if any. */
     public class Status(
