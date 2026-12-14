@@ -8,6 +8,9 @@ import com.ditchoom.outcome.PeerReason
 import com.ditchoom.outcome.Rejected
 import com.ditchoom.outcome.SpecRef
 import com.ditchoom.outcome.render
+import com.ditchoom.sansio.Conformance
+import com.ditchoom.sansio.Tolerable
+import com.ditchoom.sansio.Violation
 
 /** The WebSocket frame kinds an end names (`End.Truncated.at`, `End.Violated.at`). */
 public object WsFrames {
@@ -38,13 +41,13 @@ public object WsLoss {
  * Which rule of RFC 6455 or RFC 7692 the peer broke: an [End.Violated] whose [code] is the close code the carrier sent
  * for it. Constants only; an open set.
  */
-public class WsViolation private constructor(
+public sealed class WsViolation private constructor(
     public val id: Int,
     private val name: String,
     override val code: WsCloseCode,
     section: String,
     override val at: FrameKind,
-) : End.Violated {
+) : Violation {
     override val spec: SpecRef = SpecRef(section)
 
     override val path: String get() = "WebSocket/$name"
@@ -53,48 +56,69 @@ public class WsViolation private constructor(
 
     override fun toString(): String = render()
 
+    /**
+     * A rule an app may relax: its constant's static type is this, so `tolerate` takes it and takes no other. Only
+     * [InvalidUtf8] is one: a security rule (masking, framing) has the plain [WsViolation] type and cannot be tolerated.
+     */
+    public class Relaxable internal constructor(
+        id: Int,
+        name: String,
+        code: WsCloseCode,
+        section: String,
+        at: FrameKind,
+    ) : WsViolation(id, name, code, section, at),
+        Tolerable<WsViolation>
+
+    private class Fixed(
+        id: Int,
+        name: String,
+        code: WsCloseCode,
+        section: String,
+        at: FrameKind,
+    ) : WsViolation(id, name, code, section, at)
+
     public companion object {
         /** A frame from the server was masked (§5.1). */
         public val MaskedFrame: WsViolation =
-            WsViolation(1, "MaskedFrame", WsCloseCode.ProtocolError, "RFC 6455 section 5.1", WsFrames.Header)
+            Fixed(1, "MaskedFrame", WsCloseCode.ProtocolError, "RFC 6455 section 5.1", WsFrames.Header)
 
         /** RSV2 or RSV3 set, or RSV1 without permessage-deflate, on a control frame or on a continuation (§5.2, RFC 7692 §6). */
         public val ReservedBits: WsViolation =
-            WsViolation(2, "ReservedBits", WsCloseCode.ProtocolError, "RFC 6455 section 5.2", WsFrames.Header)
+            Fixed(2, "ReservedBits", WsCloseCode.ProtocolError, "RFC 6455 section 5.2", WsFrames.Header)
 
         /** An opcode the spec reserves (§5.2). */
         public val ReservedOpcode: WsViolation =
-            WsViolation(3, "ReservedOpcode", WsCloseCode.ProtocolError, "RFC 6455 section 5.2", WsFrames.Header)
+            Fixed(3, "ReservedOpcode", WsCloseCode.ProtocolError, "RFC 6455 section 5.2", WsFrames.Header)
 
         /** A control frame without FIN, or with more than 125 bytes (§5.5). */
         public val BadControlFrame: WsViolation =
-            WsViolation(4, "BadControlFrame", WsCloseCode.ProtocolError, "RFC 6455 section 5.5", WsFrames.Header)
+            Fixed(4, "BadControlFrame", WsCloseCode.ProtocolError, "RFC 6455 section 5.5", WsFrames.Header)
 
         /** A continuation frame with no message to continue (§5.4). */
         public val UnexpectedContinuation: WsViolation =
-            WsViolation(5, "UnexpectedContinuation", WsCloseCode.ProtocolError, "RFC 6455 section 5.4", WsFrames.Data)
+            Fixed(5, "UnexpectedContinuation", WsCloseCode.ProtocolError, "RFC 6455 section 5.4", WsFrames.Data)
 
         /** A new text or binary frame while a fragmented message was still open (§5.4). */
         public val ExpectedContinuation: WsViolation =
-            WsViolation(6, "ExpectedContinuation", WsCloseCode.ProtocolError, "RFC 6455 section 5.4", WsFrames.Data)
+            Fixed(6, "ExpectedContinuation", WsCloseCode.ProtocolError, "RFC 6455 section 5.4", WsFrames.Data)
 
         /** Text that is not UTF-8, in a message or a close reason (§8.1). */
-        public val InvalidUtf8: WsViolation =
-            WsViolation(7, "InvalidUtf8", WsCloseCode.InvalidPayload, "RFC 6455 section 8.1", WsFrames.Data)
+        public val InvalidUtf8: Relaxable =
+            Relaxable(7, "InvalidUtf8", WsCloseCode.InvalidPayload, "RFC 6455 section 8.1", WsFrames.Data)
 
         /** A close frame of one byte, or with a code no close frame may carry (§5.5.1, §7.4). */
-        public val BadClose: WsViolation = WsViolation(8, "BadClose", WsCloseCode.ProtocolError, "RFC 6455 section 7.4", WsFrames.Close)
+        public val BadClose: WsViolation = Fixed(8, "BadClose", WsCloseCode.ProtocolError, "RFC 6455 section 7.4", WsFrames.Close)
 
         /** A compressed message that does not inflate (RFC 7692 §7.2.2). */
         public val InflateFailed: WsViolation =
-            WsViolation(9, "InflateFailed", WsCloseCode.InvalidPayload, "RFC 7692 section 7.2.2", WsFrames.Data)
+            Fixed(9, "InflateFailed", WsCloseCode.InvalidPayload, "RFC 7692 section 7.2.2", WsFrames.Data)
 
         /** A payload length with its most significant bit set (§5.2). */
-        public val BadLength: WsViolation = WsViolation(10, "BadLength", WsCloseCode.ProtocolError, "RFC 6455 section 5.2", WsFrames.Header)
+        public val BadLength: WsViolation = Fixed(10, "BadLength", WsCloseCode.ProtocolError, "RFC 6455 section 5.2", WsFrames.Header)
 
         /** A data frame after the peer's close frame (§5.5.1). */
         public val DataAfterClose: WsViolation =
-            WsViolation(11, "DataAfterClose", WsCloseCode.ProtocolError, "RFC 6455 section 5.5.1", WsFrames.Data)
+            Fixed(11, "DataAfterClose", WsCloseCode.ProtocolError, "RFC 6455 section 5.5.1", WsFrames.Data)
     }
 }
 
@@ -102,6 +126,26 @@ public class WsViolation private constructor(
  * Why the upgrade was refused: a [Rejected] answer, the call cannot succeed as sent. [Status] when the server answered
  * something other than 101; [Invalid] when it answered 101 in a way RFC 6455 §4.1 says the client must refuse.
  */
+
+/** What WebSocket declares about its violations: every leaf, and the one that may be relaxed. */
+public object WsConformance : Conformance<WsViolation> {
+    override val protocol: String get() = "WebSocket"
+    override val leaves: List<WsViolation> =
+        listOf(
+            WsViolation.MaskedFrame,
+            WsViolation.ReservedBits,
+            WsViolation.ReservedOpcode,
+            WsViolation.BadControlFrame,
+            WsViolation.UnexpectedContinuation,
+            WsViolation.ExpectedContinuation,
+            WsViolation.InvalidUtf8,
+            WsViolation.BadClose,
+            WsViolation.InflateFailed,
+            WsViolation.BadLength,
+            WsViolation.DataAfterClose,
+        )
+}
+
 public sealed interface WsRefusal : Rejected {
     /** The server answered [status] instead of 101, with [reason] as its text, if any. */
     public class Status(

@@ -1,6 +1,9 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.sansio.FieldName
+import com.ditchoom.sansio.Tolerable
+import com.ditchoom.sansio.Tolerance
+import com.ditchoom.sansio.Violation
 import kotlin.jvm.JvmInline
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -156,6 +159,8 @@ public class WsRequest private constructor(
     public val fields: List<Pair<FieldName, String>>,
     /** Whether a browser dials `ws` or `wss`: no transport beneath it says. Ignored where a transport carries the upgrade. */
     public val scheme: WsScheme,
+    /** The peer rules this client lets pass; none by default (strict). */
+    public val tolerance: Tolerance<WsViolation>,
 ) {
     public constructor(host: String, path: String) :
         this(
@@ -170,6 +175,7 @@ public class WsRequest private constructor(
             10.seconds,
             emptyList(),
             WsScheme.Plain,
+            Tolerance.none(),
         )
 
     /** Offers [protocol] after any offered before. */
@@ -186,31 +192,143 @@ public class WsRequest private constructor(
             probeWithin,
             fields,
             scheme,
+            tolerance,
         )
 
     public fun withCompression(compression: WsCompression): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            tolerance,
+        )
 
     public fun withMessages(kind: WsKind): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            tolerance,
+        )
 
     public fun withBoundary(boundary: WsBoundary): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            tolerance,
+        )
 
     /** @throws WaitOutOfRange when [within] is not positive. */
     public fun withHandshakeWithin(within: Duration): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, positive(within), closeWithin, probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            positive(within),
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            tolerance,
+        )
 
     /** @throws WaitOutOfRange when [within] is not positive. */
     public fun withCloseWithin(within: Duration): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, positive(within), probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            positive(within),
+            probeWithin,
+            fields,
+            scheme,
+            tolerance,
+        )
 
     /** @throws WaitOutOfRange when [within] is not positive. */
     public fun withProbeWithin(within: Duration): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, positive(within), fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            positive(within),
+            fields,
+            scheme,
+            tolerance,
+        )
+
+    /**
+     * Also lets [leaf] pass: `tolerate(WsViolation.InvalidUtf8)` skips the UTF-8 check of text messages. Only a leaf that
+     * is `Tolerable` compiles: client masking, the reserved bits and the rest are not.
+     */
+    public fun <T> tolerate(leaf: T): WsRequest where T : Tolerable<WsViolation>, T : Violation =
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            tolerance.tolerate(leaf),
+        )
 
     public fun withScheme(scheme: WsScheme): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            tolerance,
+        )
 
     /** Adds the request field [name]: [value] after any added before. */
     public fun withField(
@@ -229,6 +347,7 @@ public class WsRequest private constructor(
             probeWithin,
             fields + (name to value),
             scheme,
+            tolerance,
         )
 
     override fun toString(): String = "WsRequest($host$path, $subprotocols, $compression, $kind, $boundary)"
