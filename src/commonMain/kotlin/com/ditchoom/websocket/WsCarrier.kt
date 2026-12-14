@@ -96,6 +96,9 @@ internal class WsCarrier(
     private var msgBytes = 0L
     private var curKind = WsKind.Binary
     private val utf8 = Utf8Check()
+
+    // Text is checked as UTF-8 unless the app tolerates InvalidUtf8: then the check is skipped, nothing is inspected or reported.
+    private val checksText = !request.peer.tolerance.allows(WsViolation.InvalidUtf8)
     private val reasonUtf8 = Utf8Check()
     private var pending: Growable? = null
     private var aboveWants = A_MORE
@@ -430,7 +433,7 @@ internal class WsCarrier(
             if (frameLeft == 0L) endFrame()
             return CONTINUE
         }
-        if (msgKind == WsKind.Text) {
+        if (msgKind == WsKind.Text && checksText) {
             val from = p + (validated - frameDone).toInt()
             if (!utf8.check(b, from, p + n)) return failStep(1007, WsViolation.InvalidUtf8)
             validated = frameDone + n
@@ -475,7 +478,7 @@ internal class WsCarrier(
         val n = minOf(frameLeft, b.remaining().toLong()).toInt()
         val eom = n.toLong() == frameLeft && frameFin
         if (n == 0 && !eom) return WAIT
-        if (msgKind == WsKind.Text) {
+        if (msgKind == WsKind.Text && checksText) {
             if (!utf8.check(b, p, p + n)) return failStep(1007, WsViolation.InvalidUtf8)
             if (eom && !utf8.atBoundary) return failStep(1007, WsViolation.InvalidUtf8)
         }
@@ -507,7 +510,7 @@ internal class WsCarrier(
         val eom = frameLeft == 0L && frameFin
         if (eom && !inflateTail()) return STOP
         if (!checkInflated(before)) return STOP
-        if (eom && msgKind == WsKind.Text && !utf8.atBoundary) return failStep(1007, WsViolation.InvalidUtf8)
+        if (eom && msgKind == WsKind.Text && checksText && !utf8.atBoundary) return failStep(1007, WsViolation.InvalidUtf8)
         if (frameLeft == 0L) endFrame()
         return offerPending(eom)
     }
@@ -528,6 +531,7 @@ internal class WsCarrier(
         msgBytes += pend.writeAt - before
         if (msgBytes > maxMessageBytes) return overrunStep() == CONTINUE
         if (msgKind == WsKind.Text &&
+            checksText &&
             !utf8.check(pend.buffer, before, pend.writeAt)
         ) {
             return failStep(1007, WsViolation.InvalidUtf8) == CONTINUE

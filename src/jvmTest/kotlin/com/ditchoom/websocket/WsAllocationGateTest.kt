@@ -75,9 +75,10 @@ class WsAllocationGateTest {
         compression: WsCompression,
         extensions: String,
         reply: PlatformBuffer,
+        base: WsRequest = WsRequest("example.com", "/"),
     ): Pair<MachineHarness, Quiet> {
         val quiet = Quiet(reply)
-        val request = WsRequest("example.com", "/").withCompression(compression)
+        val request = base.withCompression(compression)
         val carrier =
             WsCarrier(
                 quiet,
@@ -130,6 +131,28 @@ class WsAllocationGateTest {
         val (h, quiet) = open(WsCompression.Off, "", bytes(payload))
         val frame = bytes(serverFrame(2, payload) + serverFrame(9, byteArrayOf(1, 2, 3)))
         assertEquals(0.0, bytesPerMessage(h, frame), "B per message, plain echo + ping")
+        check(quiet.received > 0)
+        h.assertNothingKept()
+    }
+
+    @Test
+    fun strictTextCheckAllocatesNothing() {
+        val payload = "hello, wörld ".repeat(64).encodeToByteArray()
+        val (h, quiet) = open(WsCompression.Off, "", bytes(ByteArray(8)))
+        val frame = bytes(serverFrame(1, payload))
+        assertEquals(0.0, bytesPerMessage(h, frame), "B per message, text checked as UTF-8")
+        check(quiet.received > 0)
+        h.assertNothingKept()
+    }
+
+    @Test
+    fun toleratedInvalidUtf8TextAllocatesNothing() {
+        // The check is skipped, so text that is not UTF-8 goes through, and the skip costs nothing.
+        val payload = ByteArray(1024) { if (it % 7 == 0) 0xC3.toByte() else 0x28 }
+        val lenient = WsRequest("example.com", "/").tolerate(WsViolation.InvalidUtf8)
+        val (h, quiet) = open(WsCompression.Off, "", bytes(ByteArray(8)), lenient)
+        val frame = bytes(serverFrame(1, payload))
+        assertEquals(0.0, bytesPerMessage(h, frame), "B per message, text with the UTF-8 check skipped")
         check(quiet.received > 0)
         h.assertNothingKept()
     }

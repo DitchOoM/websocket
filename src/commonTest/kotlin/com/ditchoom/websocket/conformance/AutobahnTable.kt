@@ -4,6 +4,7 @@ import com.ditchoom.sansio.testkit.conformance.Case
 import com.ditchoom.sansio.testkit.conformance.CaseId
 import com.ditchoom.sansio.testkit.conformance.ConformanceTable
 import com.ditchoom.sansio.testkit.conformance.Split
+import com.ditchoom.sansio.testkit.conformance.WorkBudget
 import com.ditchoom.sansio.testkit.conformance.Step as KitStep
 
 /** What a row comes to, as Autobahn reports it: OK, NON-STRICT and INFORMATIONAL all pass. */
@@ -29,6 +30,10 @@ internal abstract class AutobahnTable(
     private val framed: Boolean = false,
 ) : ConformanceTable<Verdict>(if (framed) "$name-framed" else name) {
     private val byId = rows.associateBy { it.id.kitId() }
+
+    // A tiny row still costs a session open (about 135 offered bytes over 10 flushes: 130 to 160 units), and a row of up to
+    // 4 MiB 2 to 2.5 units a byte (the round trips 7.5): the kit's default budget is below that, and nothing here rescans.
+    override val workBudget get() = WorkBudget(base = 160, perByte = 8)
 
     override val cases: List<Case<Verdict>> =
         rows.map { Case(it.id.kitId(), scriptOf(it, framed), Verdict.Passes) }

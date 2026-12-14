@@ -1,6 +1,9 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.sansio.FieldName
+import com.ditchoom.sansio.PeerPolicy
+import com.ditchoom.sansio.Tolerable
+import com.ditchoom.sansio.Violation
 import kotlin.jvm.JvmInline
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -156,6 +159,8 @@ public class WsRequest private constructor(
     public val fields: List<Pair<FieldName, String>>,
     /** Whether a browser dials `ws` or `wss`: no transport beneath it says. Ignored where a transport carries the upgrade. */
     public val scheme: WsScheme,
+    /** How this client treats the server: the rules it lets pass (none by default: strict). The slot every protocol's settings hold. */
+    public val peer: PeerPolicy<WsViolation>,
 ) {
     public constructor(host: String, path: String) :
         this(
@@ -170,6 +175,7 @@ public class WsRequest private constructor(
             10.seconds,
             emptyList(),
             WsScheme.Plain,
+            PeerPolicy.strict(),
         )
 
     /** Offers [protocol] after any offered before. */
@@ -186,31 +192,146 @@ public class WsRequest private constructor(
             probeWithin,
             fields,
             scheme,
+            peer,
         )
 
     public fun withCompression(compression: WsCompression): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            peer,
+        )
 
     public fun withMessages(kind: WsKind): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            peer,
+        )
 
     public fun withBoundary(boundary: WsBoundary): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            peer,
+        )
 
     /** @throws WaitOutOfRange when [within] is not positive. */
     public fun withHandshakeWithin(within: Duration): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, positive(within), closeWithin, probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            positive(within),
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            peer,
+        )
 
     /** @throws WaitOutOfRange when [within] is not positive. */
     public fun withCloseWithin(within: Duration): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, positive(within), probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            positive(within),
+            probeWithin,
+            fields,
+            scheme,
+            peer,
+        )
 
     /** @throws WaitOutOfRange when [within] is not positive. */
     public fun withProbeWithin(within: Duration): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, positive(within), fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            positive(within),
+            fields,
+            scheme,
+            peer,
+        )
+
+    /**
+     * Also lets [leaf] pass: `tolerate(WsViolation.InvalidUtf8)` skips the UTF-8 check of text messages. Only a leaf that
+     * is `Tolerable` compiles: client masking, the reserved bits and the rest are not.
+     */
+    public fun <T> tolerate(leaf: T): WsRequest where T : Tolerable<WsViolation>, T : Violation = withPeer(peer.tolerate(leaf))
+
+    /** Treats the server by [peer]: the rules it lets pass. */
+    public fun withPeer(peer: PeerPolicy<WsViolation>): WsRequest =
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            peer,
+        )
 
     public fun withScheme(scheme: WsScheme): WsRequest =
-        WsRequest(host, path, subprotocols, compression, kind, boundary, handshakeWithin, closeWithin, probeWithin, fields, scheme)
+        WsRequest(
+            host,
+            path,
+            subprotocols,
+            compression,
+            kind,
+            boundary,
+            handshakeWithin,
+            closeWithin,
+            probeWithin,
+            fields,
+            scheme,
+            peer,
+        )
 
     /** Adds the request field [name]: [value] after any added before. */
     public fun withField(
@@ -229,6 +350,7 @@ public class WsRequest private constructor(
             probeWithin,
             fields + (name to value),
             scheme,
+            peer,
         )
 
     override fun toString(): String = "WsRequest($host$path, $subprotocols, $compression, $kind, $boundary)"

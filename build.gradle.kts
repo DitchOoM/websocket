@@ -23,7 +23,7 @@ project.version = getNextVersion(!isRunningOnGithub).toString()
 repositories {
     // Maven Local only for the unreleased sans-io line (socket's 5.0 alphas): nothing else resolves from it.
     mavenLocal {
-        content { includeVersionByRegex("com\\.ditchoom", ".*", ".*(-local|-a6local.*)") }
+        content { includeVersionByRegex("com\\.ditchoom", ".*", ".*(-local|-a[67]local.*)") }
     }
     mavenCentral()
     google()
@@ -122,6 +122,8 @@ kotlin {
         // The Autobahn client and other integration runs dial real sockets.
         jvmTest.dependencies {
             implementation(libs.socket)
+            // The compiler itself, to prove that tolerating masking does not compile (MaskingIsNotTolerableTest).
+            implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:${libs.versions.kotlin.get()}")
         }
         val androidUnitTest by getting {
             dependencies {
