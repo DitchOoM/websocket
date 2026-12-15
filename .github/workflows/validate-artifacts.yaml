@@ -14,6 +14,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Check out the Central scripts
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Test the Central status script offline
+        run: .github/scripts/tests/central-status.test.sh
+
       - name: Download Linux artifacts
         uses: actions/download-artifact@v4
         with:
