@@ -1,0 +1,121 @@
+package com.ditchoom.websocket
+
+import com.ditchoom.outcome.End
+import com.ditchoom.outcome.Failure
+import com.ditchoom.outcome.Outcome
+import com.ditchoom.sansio.call.StreamState
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/**
+ * The inbox has two kinds of waiter, the receiver and whoever waits for the end (close). Each test forces one order of
+ * parking and waking on a single thread, so a lost wake-up shows as a coroutine that never completed.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class WsInboxTest {
+    private val gone = End.Threw(IllegalStateException("gone"))
+
+    private fun <R> Outcome<R>.endOrNull(): Failure? = fold({ null }, { it })
+
+    @Test
+    fun theEndWakesTheReceiverAndTheCloserWhichBothWait() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = Inbox(4)
+            var read: Outcome<Unit>? = null
+            var ended: End? = null
+            val reader = launch { read = inbox.receive { } }
+            val closer = launch { ended = inbox.awaitEnd() }
+            inbox.end(gone)
+            assertTrue(reader.isCompleted, "the receiver is still parked after the end")
+            assertTrue(closer.isCompleted, "the closer is still parked after the end")
+            assertEquals(gone, ended)
+            assertEquals(gone, read?.endOrNull())
+        }
+
+    @Test
+    fun aMessageOfferedWhileTheCloserWaitsStillReachesTheReceiver() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = Inbox(4)
+            val reader = launch { inbox.receive { } }
+            val closer = launch { inbox.awaitEnd() }
+            inbox.offer(WsKind.Text, Long.MIN_VALUE)
+            assertTrue(reader.isCompleted, "a message offered while the closer waits never reached the receiver")
+            assertFalse(closer.isCompleted)
+            inbox.end(gone)
+            assertTrue(closer.isCompleted)
+        }
+
+    @Test
+    fun aCancelledReceiverLeavesTheCloserItsEnd() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = Inbox(4)
+            val reader = launch { inbox.receive { } }
+            var ended: End? = null
+            val closer = launch { ended = inbox.awaitEnd() }
+            reader.cancel()
+            inbox.end(gone)
+            assertTrue(closer.isCompleted)
+            assertEquals(gone, ended)
+        }
+
+    @Test
+    fun aCancelledCloserLeavesTheReceiverItsEnd() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = Inbox(4)
+            var read: Outcome<Unit>? = null
+            val reader = launch { read = inbox.receive { } }
+            val closer = launch { inbox.awaitEnd() }
+            closer.cancel()
+            inbox.end(gone)
+            assertTrue(reader.isCompleted, "the receiver never woke")
+            assertEquals(gone, read?.endOrNull())
+        }
+
+    @Test
+    fun twoClosersBothSeeTheEnd() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = Inbox(4)
+            val seen = mutableListOf<End>()
+            val first = launch { seen += inbox.awaitEnd() }
+            val second = launch { seen += inbox.awaitEnd() }
+            inbox.end(gone)
+            assertTrue(first.isCompleted && second.isCompleted, "one of two closers never woke")
+            assertEquals<List<End>>(listOf(gone, gone), seen)
+        }
+
+    @Test
+    fun anEndBeforeAnyoneWaitsIsSeenAtOnce() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = Inbox(4)
+            inbox.end(gone)
+            assertEquals(gone, inbox.awaitEnd())
+            assertEquals(gone, inbox.receive { }.endOrNull())
+        }
+
+    @Test
+    fun theFirstEndStandsAndTheStateReportsIt() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = Inbox(4)
+            inbox.end(gone)
+            inbox.end(End.Threw(IllegalStateException("late")))
+            assertEquals(gone, inbox.awaitEnd())
+            assertEquals(gone, assertIs<StreamState.Ended>(inbox.state.value).end)
+        }
+
+    @Test
+    fun messagesQueuedBeforeTheEndAreStillReceived() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = Inbox(4)
+            inbox.offer(WsKind.Binary, Long.MIN_VALUE)
+            inbox.end(gone)
+            assertEquals<WsKind?>(WsKind.Binary, inbox.receive { it.kind }.fold({ it }, { null }))
+            assertEquals(gone, inbox.receive { }.endOrNull())
+        }
+}

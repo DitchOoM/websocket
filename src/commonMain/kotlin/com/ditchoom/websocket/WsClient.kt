@@ -40,7 +40,9 @@ import com.ditchoom.sansio.asEnd
 import com.ditchoom.sansio.call.StreamState
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.FlowCollector
@@ -300,7 +302,8 @@ private fun ByteSegments.onlyRun(): ReadBuffer {
 
 /**
  * Whole messages from the lane (one producer) to the receiver (one at a time): a ring of [capacity] with no lock; a
- * receiver parks on one continuation, the lane wakes it. The end comes after every message before it.
+ * receiver parks on one continuation, the lane wakes it. The end comes after every message before it, and is a separate
+ * signal: [awaitEnd] never takes the receiver's wake-up, and any number of callers may wait on it.
  */
 internal class Inbox(
     private val capacity: Int,
@@ -312,7 +315,7 @@ internal class Inbox(
     private val head = AtomicInt(0)
     private val tail = AtomicInt(0)
     private val waiter = AtomicReference<CancellableContinuation<Unit>?>(null)
-    private val ended = AtomicReference<End?>(null)
+    private val ended = CompletableDeferred<End>()
     private val flow = MutableStateFlow<StreamState>(StreamState.Open)
     private val message = Message()
 
@@ -335,7 +338,7 @@ internal class Inbox(
 
     /** Any thread, the first call wins: no message after it. */
     fun end(end: End) {
-        if (ended.compareAndSet(null, end)) {
+        if (ended.complete(end)) {
             wake()
             if (head.load() == tail.load()) flow.value = StreamState.Ended(end)
         }
@@ -353,12 +356,8 @@ internal class Inbox(
         }
     }
 
-    suspend fun awaitEnd(): End {
-        while (true) {
-            ended.load()?.let { return it }
-            park()
-        }
-    }
+    /** How the stream ended, once it has; any number of callers, none of which disturbs the receiver. */
+    suspend fun awaitEnd(): End = ended.await()
 
     suspend fun receiveEach(each: FlowCollector<WsMessage>): End {
         while (true) {
@@ -372,8 +371,9 @@ internal class Inbox(
         return Outcome.failed(endedWith())
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class) // read only after the end was seen, so it is complete
     private fun endedWith(): End {
-        val end = ended.load()!!
+        val end = ended.getCompleted()
         flow.value = StreamState.Ended(end)
         return end
     }
@@ -397,7 +397,7 @@ internal class Inbox(
                 }
                 return true
             }
-            if (ended.load() != null && head.load() == tail.load()) return false
+            if (ended.isCompleted && head.load() == tail.load()) return false
             park()
         }
     }
@@ -405,7 +405,7 @@ internal class Inbox(
     private suspend fun park() {
         suspendCancellableCoroutine { c ->
             waiter.store(c)
-            if (head.load() != tail.load() || ended.load() != null) {
+            if (head.load() != tail.load() || ended.isCompleted) {
                 if (waiter.compareAndSet(c, null)) c.resume(Unit)
             }
         }
