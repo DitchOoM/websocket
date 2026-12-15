@@ -118,4 +118,16 @@ class WsInboxTest {
             assertEquals<WsKind?>(WsKind.Binary, inbox.receive { it.kind }.fold({ it }, { null }))
             assertEquals(gone, inbox.receive { }.endOrNull())
         }
+
+    @Test
+    fun theIndexKeepsCountingPastTheIntRange() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = Inbox(4, Int.MAX_VALUE.toLong() - 3)
+            repeat(10) {
+                assertTrue(inbox.offer(WsKind.Text, Long.MIN_VALUE), "offer $it refused")
+                assertEquals(WsKind.Text, inbox.receive { m -> m.kind }.fold({ it }, { null }))
+            }
+            repeat(4) { assertTrue(inbox.offer(WsKind.Binary, Long.MIN_VALUE)) }
+            assertFalse(inbox.offer(WsKind.Binary, Long.MIN_VALUE))
+        }
 }

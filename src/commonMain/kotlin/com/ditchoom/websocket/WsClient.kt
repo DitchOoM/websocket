@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.time.Duration
@@ -307,13 +307,14 @@ private fun ByteSegments.onlyRun(): ReadBuffer {
  */
 internal class Inbox(
     private val capacity: Int,
+    first: Long = 0L, // the index of the first message: 64 bits, so no count of messages wraps; a test starts it high
 ) {
     private val kinds = IntArray(capacity)
 
     // Raw handles of the kept messages ([EMPTY_MESSAGE] for an empty one): an array of the value class would box each.
     private val items = LongArray(capacity)
-    private val head = AtomicInt(0)
-    private val tail = AtomicInt(0)
+    private val head = AtomicLong(first)
+    private val tail = AtomicLong(first)
     private val waiter = AtomicReference<CancellableContinuation<Unit>?>(null)
     private val ended = CompletableDeferred<End>()
     private val flow = MutableStateFlow<StreamState>(StreamState.Open)
@@ -327,8 +328,8 @@ internal class Inbox(
         kept: Long,
     ): Boolean {
         val t = tail.load()
-        if (t - head.load() == capacity) return false
-        val slot = t % capacity
+        if (t - head.load() == capacity.toLong()) return false
+        val slot = (t % capacity).toInt()
         kinds[slot] = kind.opcode
         items[slot] = kept
         tail.store(t + 1)
@@ -349,7 +350,7 @@ internal class Inbox(
         while (true) {
             val h = head.load()
             if (h == tail.load()) return
-            val slot = h % capacity
+            val slot = (h % capacity).toInt()
             if (items[slot] != EMPTY_MESSAGE) byteSegmentsOf(items[slot]).close()
             items[slot] = 0L
             head.store(h + 1)
@@ -383,7 +384,7 @@ internal class Inbox(
         while (true) {
             val h = head.load()
             if (h != tail.load()) {
-                val slot = h % capacity
+                val slot = (h % capacity).toInt()
                 val kept = items[slot]
                 items[slot] = 0L
                 message.kind = WsKind.ofOpcode(kinds[slot])
