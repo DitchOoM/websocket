@@ -1,6 +1,7 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.BufferWrapper
 import com.ditchoom.buffer.ByteCount
 import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.PlatformBuffer
@@ -46,7 +47,10 @@ private class CountingFactory : BufferFactory {
     class Counted(
         val inner: PlatformBuffer,
         val owner: CountingFactory,
-    ) : PlatformBuffer by inner {
+    ) : PlatformBuffer by inner,
+        BufferWrapper {
+        override fun wrapped(): PlatformBuffer = inner
+
         override fun freeNativeMemory() {
             check(owner.outstanding.remove(this)) { "freed twice" }
             inner.freeNativeMemory()

@@ -9,6 +9,7 @@ import com.ditchoom.buffer.compression.StreamingCompressor
 import com.ditchoom.buffer.compression.StreamingDecompressor
 import com.ditchoom.buffer.compression.WindowBits
 import com.ditchoom.buffer.compression.create
+import com.ditchoom.buffer.managed
 
 internal actual val narrowestWindow: Int = 9
 
@@ -23,8 +24,8 @@ internal const val CHUNK = 16 * 1024
 
 /**
  * buffer-compression's zlib (Apple and Linux through cinterop, Node through its zlib handle), reused as it is: each
- * output chunk is copied into the carrier's [Growable] inside the callback. Chunks are GC-managed, so nothing leaks;
- * they are allocated per call (a native engine writing straight into the carrier's bytes is left for later).
+ * output chunk is copied into the carrier's [Growable] inside the callback. Chunks come from the managed factory, never
+ * the carrier's: the library allocates some it never hands over, and only the GC can reclaim those; they are allocated per call (a native engine writing straight into the carrier's bytes is left for later).
  */
 private class ZlibDeflater(
     level: Int,
@@ -35,7 +36,7 @@ private class ZlibDeflater(
         StreamingCompressor.create(
             algorithm = CompressionAlgorithm.Raw,
             level = CompressionLevel.Custom(level),
-            bufferFactory = memory,
+            bufferFactory = BufferFactory.managed(),
             outputBufferSize = CHUNK.bytes,
             windowBits = WindowBits(windowBits),
         )
@@ -95,7 +96,7 @@ internal class ZlibInflater(
     private val decompressor =
         StreamingDecompressor.create(
             algorithm = CompressionAlgorithm.Raw,
-            bufferFactory = memory,
+            bufferFactory = BufferFactory.managed(),
             outputBufferSize = CHUNK.bytes,
         )
     private var target: Growable? = null
