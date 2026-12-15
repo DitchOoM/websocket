@@ -4,6 +4,7 @@ import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.bytes
+import com.ditchoom.buffer.managed
 import java.io.File
 import java.lang.management.ManagementFactory
 import java.nio.ByteBuffer
@@ -66,8 +67,8 @@ class WsDeflateMicro {
         payload: PlatformBuffer,
         ctx: Boolean,
     ): () -> Int {
-        val d = newDeflater(6, 15)
-        val inf = newInflater()
+        val d = context(BufferFactory.managed()) { newDeflater(6, 15) }
+        val inf = context(BufferFactory.managed()) { newInflater() }
         val z = Growable(BufferFactory.Default, 16 * 1024, Long.MAX_VALUE)
         val msg = Growable(BufferFactory.Default, 16 * 1024, Long.MAX_VALUE)
         val tail = BufferFactory.Default.allocate(TAIL_LENGTH.bytes)

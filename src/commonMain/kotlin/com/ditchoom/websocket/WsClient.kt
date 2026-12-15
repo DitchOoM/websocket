@@ -5,7 +5,6 @@ package com.ditchoom.websocket
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.bytes
-import com.ditchoom.buffer.managed
 import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.buffer.pool.RunRelease
 import com.ditchoom.buffer.pool.byteSegmentsOf
@@ -112,10 +111,13 @@ internal class WsClient(
         }
 
     suspend fun send(text: String): Outcome<Unit> {
-        val body = BufferFactory.managed().allocate((text.length * 3).bytes)
+        val body = link.memory.allocate((text.length * 3).bytes)
         body.writeString(text)
         body.resetForRead()
-        return submit(SendOp(this, WsKind.Text, body))
+        // Lent to the lane until the send settles; given back once it has (a cancelled send leaves it to the memory's owner).
+        val outcome = submit(SendOp(this, WsKind.Text, body))
+        body.freeNativeMemory()
+        return outcome
     }
 
     suspend fun send(

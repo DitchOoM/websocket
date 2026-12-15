@@ -1,9 +1,11 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.JsBuffer
 import com.ditchoom.buffer.ReadBuffer
 import org.khronos.webgl.Int8Array
 
+context(memory: BufferFactory)
 internal actual fun newInflater(): WsInflater = NodeInflater()
 
 /**

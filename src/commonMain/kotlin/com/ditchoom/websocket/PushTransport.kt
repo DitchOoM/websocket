@@ -66,11 +66,10 @@ internal class PushTransport(
     private val codes: CodeDecoder,
     private val limits: Limits,
     private val sendable: (Int) -> Boolean,
+    /** What this link stages its sends and keeps its messages in. The caller chooses; there is no default. */
+    override val memory: BufferFactory,
 ) : com.ditchoom.sansio.Transport {
     override val clock: Clock get() = PushClock
-
-    /** What this link stages its sends and keeps its messages in: the platform's socket copies on send, so plain memory. */
-    override val memory: BufferFactory get() = BufferFactory.Default
 
     override suspend fun run(session: Driven): Failure {
         val events = Channel<Event>(Channel.UNLIMITED)
@@ -83,7 +82,7 @@ internal class PushTransport(
             }
         return when (up) {
             PushOpen.Refused -> WsDialFailure.Refused
-            is PushOpen.Up -> PushLane(session, up.link, events, held, request, codes, limits, sendable).run()
+            is PushOpen.Up -> PushLane(session, up.link, events, held, request, codes, limits, sendable, memory).run()
         }
     }
 
@@ -261,11 +260,12 @@ private class PushLane(
     private val codes: CodeDecoder,
     private val limits: Limits,
     sendable: (Int) -> Boolean,
+    private val memory: BufferFactory,
 ) {
     private val layer = KindLayer(request.kind, sendable)
     private val wake = LaneWake { events.trySend(Event.Wake) }
     private val pending = ArrayDeque<Event.Message>()
-    private val staging: PlatformBuffer = BufferFactory.Default.allocate(STAGING_BYTES.bytes)
+    private val staging: PlatformBuffer = memory.allocate(STAGING_BYTES.bytes)
     private val driven = session.under(Carrier { above, _ -> layer.also { it.above = above } })
 
     private var phase: Phase = Phase.Open
@@ -302,6 +302,7 @@ private class PushLane(
         } finally {
             timers.cancel()
             link.drop()
+            staging.freeNativeMemory()
         }
     }
 
@@ -535,7 +536,7 @@ private class PushLane(
                     body.close()
                     sendStaged()
                 } else {
-                    val whole = BufferFactory.Default.allocate((staging.position() + size).bytes)
+                    val whole = memory.allocate((staging.position() + size).bytes)
                     staging.setLimit(staging.position())
                     staging.position(0)
                     whole.write(staging)
@@ -544,6 +545,7 @@ private class PushLane(
                     body.close()
                     whole.resetForRead()
                     link.send(layer.sendKind, whole)
+                    whole.freeNativeMemory()
                 }
                 cut(mark)
                 return Put.Taken

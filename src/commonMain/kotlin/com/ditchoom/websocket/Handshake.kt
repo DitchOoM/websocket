@@ -1,9 +1,11 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.ByteCount
+import com.ditchoom.buffer.ByteOrder
+import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.bytes
-import com.ditchoom.buffer.managed
 import com.ditchoom.buffer.writeString
 import com.ditchoom.http.FieldList
 import com.ditchoom.http.FieldNames
@@ -29,30 +31,37 @@ internal fun newWebSocketKey(random: Random): String {
     return Base64.encode(bytes)
 }
 
-/** The `Sec-WebSocket-Accept` a server must answer [key] with (RFC 6455 §4.2.2). */
+/** The `Sec-WebSocket-Accept` a server must answer [key] with (RFC 6455 §4.2.2); the hash is made in the memory in scope and given back. */
 @OptIn(ExperimentalEncodingApi::class)
+context(memory: BufferFactory)
 internal fun acceptFor(key: String): String {
     val text = key + GUID
-    val input = BufferFactory.managed().allocate(text.length.bytes)
-    input.writeString(text)
-    input.resetForRead()
-    val digest = BufferFactory.managed().allocate(Sha1.DIGEST_SIZE.bytes)
-    digest.writeSha1Of(input)
-    digest.resetForRead()
-    @Suppress("NoByteArrayInProd") // kotlin.io.encoding.Base64 takes a ByteArray; 20 bytes once per upgrade
-    val bytes = digest.readByteArray(Sha1.DIGEST_SIZE)
-    return Base64.encode(bytes)
+    val input = memory.allocate(text.length.bytes)
+    val digest = memory.allocate(Sha1.DIGEST_SIZE.bytes)
+    try {
+        input.writeString(text)
+        input.resetForRead()
+        digest.writeSha1Of(input)
+        digest.resetForRead()
+        @Suppress("NoByteArrayInProd") // kotlin.io.encoding.Base64 takes a ByteArray; 20 bytes once per upgrade
+        val bytes = digest.readByteArray(Sha1.DIGEST_SIZE)
+        return Base64.encode(bytes)
+    } finally {
+        input.freeNativeMemory()
+        digest.freeNativeMemory()
+    }
 }
 
 /** The smallest LZ77 window this platform deflates with: 15 where zlib takes no window size (JVM), else 9. */
 internal expect val narrowestWindow: Int
 
-/** The upgrade request for [request], with [key] (RFC 6455 §4.1). */
+/** The upgrade request for [request], with [key] (RFC 6455 §4.1); its fields are kept in the memory in scope. */
+context(memory: BufferFactory)
 internal fun upgradeHead(
     request: WsRequest,
     key: String,
 ): RequestHead {
-    val fields = FieldList(BufferFactory.managed())
+    val fields = FieldList(memory)
     fields.add(FieldNames.Host, request.host)
     fields.add(FieldNames.Upgrade, "websocket")
     fields.add(FieldNames.Connection, "Upgrade")
@@ -230,4 +239,25 @@ private fun hasToken(
 /** Unused-parameter guard for a value read only for its side effect. */
 internal fun ReadBuffer.skipAll() {
     position(limit())
+}
+
+/**
+ * [memory] that remembers what it made, so a caller whose callee keeps a buffer with no release of its own (the upgrade
+ * request's field list) can give it all back when the connection ends. Lane only.
+ */
+internal class Remembering(
+    private val memory: BufferFactory,
+) : BufferFactory by memory {
+    private val made = ArrayList<PlatformBuffer>()
+
+    override fun allocate(
+        size: ByteCount,
+        byteOrder: ByteOrder,
+    ): PlatformBuffer = memory.allocate(size, byteOrder).also { made += it }
+
+    /** Gives back everything made; idempotent. */
+    fun freeAll() {
+        for (b in made) b.freeNativeMemory()
+        made.clear()
+    }
 }

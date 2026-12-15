@@ -96,16 +96,16 @@ public final class com/ditchoom/websocket/WebSocket : com/ditchoom/sansio/call/R
 	public static final field Companion Lcom/ditchoom/websocket/WebSocket$Companion;
 	public final fun close (Lcom/ditchoom/outcome/WireCode;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getState ()Lkotlinx/coroutines/flow/StateFlow;
-	public fun receive-ogkYw7w (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun receiveEach (Lkotlinx/coroutines/flow/FlowCollector;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun read-ogkYw7w (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun readEach (Lkotlinx/coroutines/flow/FlowCollector;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun send--8qcGro (Lcom/ditchoom/buffer/ReadBuffer;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun send-ogkYw7w (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/ditchoom/websocket/WebSocket$Companion {
-	public final fun carrier (Lcom/ditchoom/websocket/WsRequest;)Lcom/ditchoom/sansio/Carrier;
-	public final fun carrier (Lcom/ditchoom/websocket/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;)Lcom/ditchoom/sansio/Carrier;
+	public final fun carrier (Lcom/ditchoom/buffer/BufferFactory;Lcom/ditchoom/websocket/WsRequest;)Lcom/ditchoom/sansio/Carrier;
+	public final fun carrier (Lcom/ditchoom/buffer/BufferFactory;Lcom/ditchoom/websocket/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;)Lcom/ditchoom/sansio/Carrier;
 	public final fun connect (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun connect (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/WsRequest;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun over (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/sansio/Carrier;)Lcom/ditchoom/sansio/Transport;

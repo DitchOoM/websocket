@@ -16,7 +16,7 @@ class WsDeflateTest {
 
     /** What a server sends for [text]: raw deflate, sync-flushed, tail stripped (RFC 7692 §7.2.1). */
     private class ServerDeflater {
-        private val d = newDeflater(6, 15)
+        private val d = context(BufferFactory.managed()) { newDeflater(6, 15) }
 
         fun message(bytes: ByteArray): ByteArray {
             val out = Growable(BufferFactory.managed(), 1024, Long.MAX_VALUE)
@@ -67,7 +67,7 @@ class WsDeflateTest {
     @Test
     fun sendsAreCompressedAndInflateBack() {
         val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
-        val inflater = newInflater()
+        val inflater = context(BufferFactory.managed()) { newInflater() }
         val body = "abcabcabcabc".repeat(100).encodeToByteArray()
         repeat(3) {
             rig.above.sends += body to Mark.EndOfMessage
@@ -88,7 +88,7 @@ class WsDeflateTest {
         rig.h.flush()
         val frame = rig.frames().single()
         assertTrue(frame.rsv1)
-        assertContentEquals(ByteArray(0), inflateAll(newInflater(), frame.payload))
+        assertContentEquals(ByteArray(0), inflateAll(context(BufferFactory.managed()) { newInflater() }, frame.payload))
     }
 
     /** B4: the old client handed a frame it could not inflate up as data. */
@@ -151,7 +151,10 @@ class WsDeflateTest {
         assertEquals(narrowestWindow <= 9, sendUnder(9).rsv1)
         val full = sendUnder(15)
         assertTrue(full.rsv1)
-        assertContentEquals("abcabcabcabcabcabc".encodeToByteArray(), inflateAll(newInflater(), full.payload))
+        assertContentEquals(
+            "abcabcabcabcabcabc".encodeToByteArray(),
+            inflateAll(context(BufferFactory.managed()) { newInflater() }, full.payload),
+        )
     }
 
     @Test

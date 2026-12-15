@@ -9,14 +9,14 @@ import com.ditchoom.buffer.compression.StreamingCompressor
 import com.ditchoom.buffer.compression.StreamingDecompressor
 import com.ditchoom.buffer.compression.WindowBits
 import com.ditchoom.buffer.compression.create
-import com.ditchoom.buffer.managed
 
 internal actual val narrowestWindow: Int = 9
 
+context(memory: BufferFactory)
 internal actual fun newDeflater(
     level: Int,
     windowBits: Int,
-): WsDeflater = ZlibDeflater(level, windowBits)
+): WsDeflater = ZlibDeflater(level, windowBits, memory)
 
 /** Output chunk size asked of buffer-compression; its chunks are copied into the carrier's bytes at once. */
 internal const val CHUNK = 16 * 1024
@@ -29,12 +29,13 @@ internal const val CHUNK = 16 * 1024
 private class ZlibDeflater(
     level: Int,
     windowBits: Int,
+    private val memory: BufferFactory,
 ) : WsDeflater {
     private val compressor =
         StreamingCompressor.create(
             algorithm = CompressionAlgorithm.Raw,
             level = CompressionLevel.Custom(level),
-            bufferFactory = BufferFactory.managed(),
+            bufferFactory = memory,
             outputBufferSize = CHUNK.bytes,
             windowBits = WindowBits(windowBits),
         )
@@ -68,7 +69,7 @@ private class ZlibDeflater(
                         input
                     } else {
                         val n = input.remaining()
-                        BufferFactory.managed().allocate(n.bytes).also {
+                        memory.allocate(n.bytes).also {
                             it.write(input)
                             it.resetForRead()
                         }
@@ -88,11 +89,13 @@ private class ZlibDeflater(
 }
 
 /** buffer-compression's inflater: Apple and Linux (on Node it aborts the process on corrupt input; see jsMain). */
-internal class ZlibInflater : WsInflater {
+internal class ZlibInflater(
+    private val memory: BufferFactory,
+) : WsInflater {
     private val decompressor =
         StreamingDecompressor.create(
             algorithm = CompressionAlgorithm.Raw,
-            bufferFactory = BufferFactory.managed(),
+            bufferFactory = memory,
             outputBufferSize = CHUNK.bytes,
         )
     private var target: Growable? = null

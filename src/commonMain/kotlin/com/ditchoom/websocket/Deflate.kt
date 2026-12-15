@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ReadBuffer
 
 /** One direction's raw deflater (RFC 1951, no zlib header), output into carrier-owned bytes. Lane only. */
@@ -39,13 +40,15 @@ internal interface WsInflater {
     }
 }
 
-/** A deflater at [level] with a [windowBits] window (9..15; the JVM's is always 15). */
+/** A deflater at [level] with a [windowBits] window (9..15; the JVM's is always 15); what it stages in comes from the memory in scope. */
+context(memory: BufferFactory)
 internal expect fun newDeflater(
     level: Int,
     windowBits: Int,
 ): WsDeflater
 
-/** An inflater with a 15-bit window, which decodes any smaller one. */
+/** An inflater with a 15-bit window, which decodes any smaller one; what it stages in comes from the memory in scope. */
+context(memory: BufferFactory)
 internal expect fun newInflater(): WsInflater
 
 /** The empty stored block that ends a sync flush; a sender strips it, a receiver appends it (RFC 7692 §7.2). */

@@ -1,7 +1,6 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
-import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.JsBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.bytes
@@ -18,7 +17,7 @@ import kotlin.coroutines.resume
 
 /**
  * The platform's `WebSocket` (the browser's, or Node's global one) as a [Transport] a protocol machine runs on directly:
- * MQTT over WebSocket runs the MQTT machine on `WebSocket.transport(request)`, each cut one binary message. The platform
+ * MQTT over WebSocket runs the MQTT machine on `WebSocket.transport(request, memory)`, each cut one binary message. The platform
  * does the handshake and the framing, so there is no carrier: [request]'s host, path, [WsRequest.scheme] and
  * subprotocols are the URL and the subprotocols offered; its fields and compression are the platform's to decide.
  *
@@ -28,9 +27,10 @@ import kotlin.coroutines.resume
  */
 public fun WebSocket.Companion.transport(
     request: WsRequest,
+    memory: BufferFactory,
     codes: CodeDecoder = WsCloseCode.Decoder,
     limits: Limits = Limits.Default,
-): Transport = PushTransport(JsConnector(request), request, codes, limits, ::browserSendable)
+): Transport = PushTransport(JsConnector(request, memory), request, codes, limits, ::browserSendable, memory)
 
 /**
  * Connects with the platform's `WebSocket`, runs [block] with the connection, then closes it in order (1000) if it is
@@ -39,16 +39,18 @@ public fun WebSocket.Companion.transport(
  */
 public suspend fun <R> WebSocket.Companion.connect(
     request: WsRequest,
+    memory: BufferFactory,
     block: suspend CoroutineScope.(WebSocket) -> R,
-): R = connect(request, WsCloseCode.Decoder, Limits.Default, block)
+): R = connect(request, memory, WsCloseCode.Decoder, Limits.Default, block)
 
 /** As the other [connect], with the application's close codes [codes] and its [limits]. */
 public suspend fun <R> WebSocket.Companion.connect(
     request: WsRequest,
+    memory: BufferFactory,
     codes: CodeDecoder,
     limits: Limits,
     block: suspend CoroutineScope.(WebSocket) -> R,
-): R = WsClient(transport(request, codes, limits), request.closeWithin, limits, ::browserSendable).use(block)
+): R = WsClient(transport(request, memory, codes, limits), request.closeWithin, limits, ::browserSendable).use(block)
 
 /** A close frame the platform lets a page send: 1000, or an application's 3000 to 4999. */
 private fun browserSendable(raw: Int): Boolean = raw == 1000 || raw in 3000..4999
@@ -57,6 +59,7 @@ private enum class Dial { Dialing, Up, Done }
 
 private class JsConnector(
     private val request: WsRequest,
+    private val memory: BufferFactory,
 ) : PushConnector {
     override suspend fun open(listener: PushListener): PushOpen =
         suspendCancellableCoroutine { c ->
@@ -108,7 +111,7 @@ private class JsConnector(
         }
 
     private fun utf8Of(text: String): ReadBuffer {
-        val buffer = BufferFactory.Default.allocate((text.length * 3).bytes)
+        val buffer = memory.allocate((text.length * 3).bytes)
         buffer.writeString(text)
         buffer.resetForRead()
         return buffer

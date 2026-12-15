@@ -6,7 +6,6 @@ import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.bytes
-import com.ditchoom.buffer.managed
 import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.buffer.writeString
 import com.ditchoom.http.RequestContent
@@ -63,8 +62,9 @@ internal class WsCarrier(
     Probe,
     WsMessages {
     private val h1 = H1Client(H1Settings.Default)
+    private val headMemory = Remembering(factory)
     private val key = newWebSocketKey(random)
-    private val expectedAccept = acceptFor(key)
+    private val expectedAccept = context(factory) { acceptFor(key) }
     private var now = Nanos(0)
     private var phase = P_START
     private var handshakeAt = NEVER
@@ -108,6 +108,7 @@ internal class WsCarrier(
 
     // ── outbound ────────────────────────────────────────────────────────────────────────────────────────────────
     private var up: Growable? = null
+    private var tail: PlatformBuffer? = null
     private var z: Growable? = null
     private var lent = false
     private var unsealedAt = 0
@@ -123,10 +124,10 @@ internal class WsCarrier(
     private var txSent = 0
     private var output = OUT_OPEN
     private var closeCode = 1000
-    private val closeBody: PlatformBuffer = BufferFactory.managed().allocate(MAX_CONTROL.bytes)
+    private val closeBody: PlatformBuffer = factory.allocate(MAX_CONTROL.bytes)
     private var closeBodyLength = 0
     private var closeAt = NEVER
-    private val pongs: PlatformBuffer = BufferFactory.managed().allocate((MAX_CONTROL * PONG_SLOTS).bytes)
+    private val pongs: PlatformBuffer = factory.allocate((MAX_CONTROL * PONG_SLOTS).bytes)
     private val pongLengths = IntArray(PONG_SLOTS)
     private var pongHead = 0
     private var pongCount = 0
@@ -180,7 +181,7 @@ internal class WsCarrier(
         if (phase == P_START) {
             phase = P_HANDSHAKE
             handshakeAt = now.raw + request.handshakeWithin.inWholeNanoseconds
-            val begun = h1.upgrade(upgradeHead(request, key), RequestContent.None, events, framer)
+            val begun = h1.upgrade(context(headMemory) { upgradeHead(request, key) }, RequestContent.None, events, framer)
             if (begun != com.ditchoom.http.h1.Begun.Started) return abort(End.Lost(LossKind.Other))
         }
         val next = h1.onFlush(out, now)
@@ -270,13 +271,13 @@ internal class WsCarrier(
         when (val d = n.deflate) {
             Deflating.Off -> Unit
             is Deflating.On -> {
-                inflater = newInflater()
+                inflater = context(factory) { newInflater() }
                 inboundTakeover = d.inbound
                 when (val o = d.outbound) {
                     Outbound.Plain -> Unit
                     is Outbound.Deflated -> {
                         val level = (request.compression as PerMessageDeflate).level
-                        deflater = newDeflater(level, o.windowBits)
+                        deflater = context(factory) { newDeflater(level, o.windowBits) }
                         outboundTakeover = o.takeover
                         // Incompressible bytes grow under deflate: zlib's worst case is +0.1% plus a few bytes per block.
                         z = Growable(factory, INITIAL_BYTES, maxQueuedSendBytes + maxQueuedSendBytes / 512 + 1024)
@@ -518,8 +519,9 @@ internal class WsCarrier(
     private fun inflateTail(): Boolean {
         val pend = pendingFor(0) ?: return overrunStep() == CONTINUE
         val before = pend.writeAt
-        TAIL.position(0)
-        val code = inflater!!.inflate(TAIL, pend)
+        val tail = tail ?: tailOf(factory).also { tail = it }
+        tail.position(0)
+        val code = inflater!!.inflate(tail, pend)
         if (code != WsInflater.INFLATED) return inflateFailed(code) == CONTINUE
         if (inboundTakeover == Takeover.Reset) inflater!!.reset()
         return checkInflated(before)
@@ -604,10 +606,14 @@ internal class WsCarrier(
                         return failStep(1007, WsViolation.InvalidUtf8)
                     }
                     if (length > 2) {
-                        val text = BufferFactory.managed().allocate((length - 2).bytes)
-                        for (i in 2 until length) text.writeByte(b[at + i])
-                        text.resetForRead()
-                        reason = peerReasonOf(text)
+                        val text = factory.allocate((length - 2).bytes)
+                        try {
+                            for (i in 2 until length) text.writeByte(b[at + i])
+                            text.resetForRead()
+                            reason = peerReasonOf(text)
+                        } finally {
+                            text.freeNativeMemory()
+                        }
                     }
                     peerCode = code
                 } else {
@@ -707,7 +713,7 @@ internal class WsCarrier(
             if (!writeControls(room)) return deadlines(next)
         }
         // Done when both closes crossed, when we fail the connection (RFC 6455 §7.1.7), or when the peer left without one.
-        if (stage(output) == SENT && (inbound == IN_CLOSED || by(output) == BY_FAILURE) || inbound == IN_GONE) {
+        if ((stage(output) == SENT && (inbound == IN_CLOSED || by(output) == BY_FAILURE)) || inbound == IN_GONE) {
             output = FINISHED or by(output)
             out.cut(Mark.Finished)
         }
@@ -961,6 +967,11 @@ internal class WsCarrier(
         up?.close()
         z?.close()
         keptPool.close()
+        tail?.freeNativeMemory()
+        tail = null
+        headMemory.freeAll()
+        closeBody.freeNativeMemory()
+        pongs.freeNativeMemory()
         above.onEnd(end, now)
     }
 
@@ -1086,9 +1097,9 @@ internal class WsCarrier(
         const val NEVER = Long.MAX_VALUE
         val ABORT: EndCode = EndCode.None
 
-        /** `00 00 FF FF`, read-only and shared. */
-        val TAIL: PlatformBuffer =
-            BufferFactory.managed().allocate(TAIL_LENGTH.bytes).also {
+        /** `00 00 FF FF`, made in [memory] and given back when the carrier ends. */
+        fun tailOf(memory: BufferFactory): PlatformBuffer =
+            memory.allocate(TAIL_LENGTH.bytes).also {
                 it.writeByte(0)
                 it.writeByte(0)
                 it.writeByte(-1)

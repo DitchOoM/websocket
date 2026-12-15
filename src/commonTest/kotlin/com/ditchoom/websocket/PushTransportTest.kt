@@ -1,7 +1,12 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.ByteCount
+import com.ditchoom.buffer.ByteOrder
+import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.bytes
+import com.ditchoom.buffer.managed
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Limit
 import com.ditchoom.sansio.Inlet
@@ -87,7 +92,7 @@ class PushTransportTest {
         connector: PushConnector,
         limits: Limits = Limits.Default,
         request: WsRequest = this.request,
-    ) = PushTransport(connector, request, WsCloseCode.Decoder, limits) { it == 1000 || it in 3000..4999 }
+    ) = PushTransport(connector, request, WsCloseCode.Decoder, limits, { it == 1000 || it in 3000..4999 }, BufferFactory.managed())
 
     private fun client(
         connector: PushConnector,
@@ -115,6 +120,48 @@ class PushTransportTest {
                 )
                 assertContentEquals(byteArrayOf(9, 8), connector.link.sent[1].bytes)
             }
+        }
+
+    /** Every buffer the link makes comes from the memory it was built with, and all of it is given back at the end. */
+    @Test
+    fun theLinkStagesInItsOwnMemoryAndGivesItBack() =
+        runTest(UnconfinedTestDispatcher()) {
+            val made = mutableListOf<PlatformBuffer>()
+            val live = mutableSetOf<PlatformBuffer>()
+            val memory =
+                object : BufferFactory by BufferFactory.managed() {
+                    override fun allocate(
+                        size: ByteCount,
+                        byteOrder: ByteOrder,
+                    ): PlatformBuffer {
+                        val inner = BufferFactory.managed().allocate(size, byteOrder)
+                        val tracked =
+                            object : PlatformBuffer by inner {
+                                override fun freeNativeMemory() {
+                                    check(live.remove(this)) { "freed twice" }
+                                    inner.freeNativeMemory()
+                                }
+                            }
+                        made += tracked
+                        live += tracked
+                        return tracked
+                    }
+                }
+            val connector = FakeConnector()
+            val limits = Limits.Default
+            val transport = PushTransport(connector, request, WsCloseCode.Decoder, limits, { it == 1000 || it in 3000..4999 }, memory)
+            assertTrue(transport.memory === memory)
+            WsClient(transport, request.closeWithin, limits) { it == 1000 || it in 3000..4999 }.use { ws ->
+                ws.send("out")
+                // Past the staging buffer: made whole, from the same memory.
+                ws.send(ByteArray(64 * 1024 + 1).buffer(), WsKind.Binary)
+            }
+            assertTrue(made.isNotEmpty())
+            assertEquals(
+                emptySet(),
+                live,
+                "${live.size} of ${made.size} buffers never given back: ${live.map { it.capacity }} of ${made.map { it.capacity }}",
+            )
         }
 
     @Test

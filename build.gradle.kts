@@ -248,3 +248,8 @@ allprojects {
         compilerOptions.freeCompilerArgs.add("-XXLanguage:-WrapContinuationForTailCallFunctions")
     }
 }
+
+ktlint {
+    // 1.5.0's parser refuses a context parameter (`context(memory: BufferFactory)`), which the engines now declare.
+    version.set("1.8.0")
+}

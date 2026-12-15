@@ -111,7 +111,7 @@ class WsLeakTest {
             // Fragmented plain and compressed messages: both go through the carrier's own bytes and its kept pool.
             h.feed(serverFrame(2, ByteArray(3000) { 1 }, fin = false).buffer())
             h.feed(serverFrame(0, ByteArray(70_000) { 2 }).buffer())
-            val z = newDeflater(6, 15)
+            val z = context(BufferFactory.managed()) { newDeflater(6, 15) }
             val out = Growable(BufferFactory.managed(), 1024, Long.MAX_VALUE)
             z.deflate(ByteArray(200_000) { (it % 7).toByte() }.buffer(), out, flush = true)
             h.feed(serverFrame(2, ByteArray(out.writeAt - 4) { out.buffer[it] }, rsv1 = true).buffer())
@@ -126,7 +126,9 @@ class WsLeakTest {
             assertEquals(
                 0,
                 factory.outstanding.size,
-                "round $round: ${factory.outstanding.size} of ${factory.allocated} buffers never freed",
+                "round $round: ${factory.outstanding.size} of ${factory.allocated} buffers never freed: ${factory.outstanding.map {
+                    it.inner.capacity
+                }}",
             )
         }
     }

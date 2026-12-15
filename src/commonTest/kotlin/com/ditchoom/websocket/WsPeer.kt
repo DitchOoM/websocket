@@ -236,7 +236,7 @@ internal class Rig(
     fun response(
         request: String,
         extra: String = "",
-        accept: String = acceptFor(keyOf(request)),
+        accept: String = context(BufferFactory.managed()) { acceptFor(keyOf(request)) },
     ): String =
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
             "Sec-WebSocket-Accept: $accept\r\n$extra\r\n"
@@ -269,4 +269,4 @@ internal fun switching(
     extra: String = "",
 ): String =
     "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-        "Sec-WebSocket-Accept: ${acceptFor(keyOf(request))}\r\n$extra\r\n"
+        "Sec-WebSocket-Accept: ${context(BufferFactory.managed()) { acceptFor(keyOf(request)) }}\r\n$extra\r\n"

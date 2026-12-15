@@ -69,9 +69,11 @@ public class WebSocket internal constructor(
 
     public companion object {
         /** The carrier for [request]: standard close codes, [Limits.Default]. */
+        context(memory: BufferFactory)
         public fun carrier(request: WsRequest): Carrier = carrier(request, WsCloseCode.Decoder, Limits.Default)
 
         /** The carrier for [request]: a peer's close code decoded by [codes]; message and send bounds from [limits]. */
+        context(memory: BufferFactory)
         public fun carrier(
             request: WsRequest,
             codes: CodeDecoder,
@@ -84,7 +86,7 @@ public class WebSocket internal constructor(
                     codes,
                     limits.maxMessageBytes.inWholeBytes,
                     limits.maxQueuedSendBytes.inWholeBytes,
-                    BufferFactory.Default,
+                    memory,
                     Random.Default,
                     wake,
                 )
@@ -94,7 +96,7 @@ public class WebSocket internal constructor(
         public fun over(
             below: Transport,
             request: WsRequest,
-        ): Transport = over(below, carrier(request))
+        ): Transport = over(below, context(below.memory) { carrier(request) })
 
         /** [below] with [carrier] stacked on it. */
         public fun over(
@@ -119,7 +121,7 @@ public class WebSocket internal constructor(
             codes: CodeDecoder,
             limits: Limits,
             block: suspend CoroutineScope.(WebSocket) -> R,
-        ): R = WsClient(over(below, carrier(request, codes, limits)), request.closeWithin, limits).use(block)
+        ): R = WsClient(over(below, context(below.memory) { carrier(request, codes, limits) }), request.closeWithin, limits).use(block)
     }
 }
 

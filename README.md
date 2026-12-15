@@ -42,13 +42,13 @@ WebSocket.connect(ClientSocket.transport("echo.example.com", 443, config), reque
 ## In a browser
 
 ```kotlin
-WebSocket.connect(WsRequest("echo.example.com", "/chat").withScheme(WsScheme.Secure)) { ws ->
+WebSocket.connect(WsRequest("echo.example.com", "/chat").withScheme(WsScheme.Secure), BufferFactory.Default) { ws ->
     ws.send("hello")
     ws.receive { it.text() }.fold({ println(it) }, { end -> println("ended: $end") })
 }
 ```
 
-The same `WebSocket`, `WsMessage`, `send`, `close` and `receive`. `connect(request, block)` is available on the JS target
+The same `WebSocket`, `WsMessage`, `send`, `close` and `receive`. `connect(request, memory, block)` is available on the JS target
 and runs on the platform's `WebSocket` (Node.js 22+ has one too). Browsers send only close code 1000 and 3000 to 4999.
 
 ## Messages
@@ -70,7 +70,7 @@ ws.close(WsCloseCode.Normal, "done")          // End.WeClosed once the server an
 ## Stacking a protocol
 
 `WebSocket.over(transport, request)` is a `Transport` with the WebSocket carrier on top of `transport`; a protocol machine
-runs on it as it would on a socket. In a browser `WebSocket.transport(request)` is that transport: the platform does the
+runs on it as it would on a socket. In a browser `WebSocket.transport(request, memory)` is that transport: the platform does the
 framing, each inbound message arrives whole ending in `Mark.EndOfMessage`, and each `cut` of the machine is one message.
 
 ```kotlin

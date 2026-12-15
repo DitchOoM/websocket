@@ -2,7 +2,6 @@ package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BaseJvmBuffer
 import com.ditchoom.buffer.BufferFactory
-import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.bytes
@@ -14,12 +13,14 @@ import java.util.zip.Inflater
 
 internal actual val narrowestWindow: Int = 15
 
+context(memory: BufferFactory)
 internal actual fun newDeflater(
     level: Int,
     windowBits: Int,
-): WsDeflater = JvmDeflater(level)
+): WsDeflater = JvmDeflater(level, memory)
 
-internal actual fun newInflater(): WsInflater = JvmInflater()
+context(memory: BufferFactory)
+internal actual fun newInflater(): WsInflater = JvmInflater(memory)
 
 /** Least room asked for before each deflate/inflate call. */
 private const val STEP = 8 * 1024
@@ -31,9 +32,10 @@ private const val STEP = 8 * 1024
  */
 private class JvmDeflater(
     level: Int,
+    memory: BufferFactory,
 ) : WsDeflater {
     private val deflater = Deflater(level, true)
-    private val staging = Staging()
+    private val staging = Staging(memory)
 
     override fun deflate(
         input: ReadBuffer,
@@ -77,9 +79,11 @@ private class JvmDeflater(
     }
 }
 
-private class JvmInflater : WsInflater {
+private class JvmInflater(
+    memory: BufferFactory,
+) : WsInflater {
     private val inflater = Inflater(true)
-    private val staging = Staging()
+    private val staging = Staging(memory)
 
     override fun inflate(
         input: ReadBuffer,
@@ -118,7 +122,9 @@ private class JvmInflater : WsInflater {
 }
 
 /** How bytes reach zlib: the buffer's own ByteBuffer when it has one, else a copy into one reused direct buffer. */
-private class Staging {
+private class Staging(
+    private val memory: BufferFactory,
+) {
     private var direct: PlatformBuffer? = null
     private var byteBuffers = true
 
@@ -228,7 +234,7 @@ private class Staging {
         var d = direct
         if (d == null || d.capacity < n) {
             d?.freeNativeMemory()
-            d = BufferFactory.Default.allocate(maxOf(n, STEP).bytes)
+            d = memory.allocate(maxOf(n, STEP).bytes)
             direct = d
         }
         d.resetForWrite()
@@ -236,7 +242,12 @@ private class Staging {
         d.write(input)
         input.position(at)
         d.resetForRead()
-        return (d.unwrapFully() as BaseJvmBuffer).byteBuffer
+        (d.unwrapFully() as? BaseJvmBuffer)?.let { return it.byteBuffer }
+        // The memory in scope hands out buffers with no ByteBuffer of their own (a counting or strict wrapper): through an array.
+        @Suppress("NoByteArrayInProd") // java.util.zip takes a ByteBuffer or an array; this staging has no ByteBuffer
+        val copy = ByteArray(n)
+        for (i in 0 until n) copy[i] = d[i]
+        return ByteBuffer.wrap(copy)
     }
 
     /** The array path: [bb]'s remaining bytes copied out. */

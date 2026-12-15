@@ -215,7 +215,7 @@ class WsAllocationGateTest {
                 "Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover\r\n",
                 bytes(text),
             )
-        val d = newDeflater(6, 15)
+        val d = context(BufferFactory.managed()) { newDeflater(6, 15) }
         val out = Growable(BufferFactory.managed(), 1024, Long.MAX_VALUE)
         d.deflate(bytes(text), out, flush = true)
         val z = ByteArray(out.writeAt - TAIL_LENGTH) { out.buffer[it] }

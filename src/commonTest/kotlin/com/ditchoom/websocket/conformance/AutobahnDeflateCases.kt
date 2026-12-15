@@ -180,7 +180,7 @@ internal class Deflated(
 ) {
     /** The server's wire for every message, in order: each its frames, the context kept from one to the next. */
     fun wires(): List<ByteArray> {
-        val deflater = newDeflater(PerMessageDeflate.Default.level, 15)
+        val deflater = context(BufferFactory.managed()) { newDeflater(PerMessageDeflate.Default.level, 15) }
         val wires = ArrayList<ByteArray>(count)
         var from = 0
         repeat(count) {

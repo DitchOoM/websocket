@@ -407,7 +407,7 @@ private class RowRun(
         )
     private var finLast = false
     private var msgRsv1 = false
-    private val inflater = newInflater()
+    private val inflater = context(BufferFactory.managed()) { newInflater() }
     private var compressedEchoes = 0
     private var plainEchoes = 0
 
@@ -449,7 +449,7 @@ internal fun judge(
     if (code != null && code !in close.codes) return Behavior.Failed(Why.WrongCode(code, close.codes))
     row.deflate?.let {
         val deflates = it.clientBits >= narrowestWindow
-        if (deflates && seen.plainEchoes != 0 || !deflates && seen.compressedEchoes != 0) {
+        if ((deflates && seen.plainEchoes != 0) || (!deflates && seen.compressedEchoes != 0)) {
             return Behavior.Failed(Why.Compression(seen.compressedEchoes, seen.plainEchoes, deflates))
         }
     }

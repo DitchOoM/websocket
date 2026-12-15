@@ -1,3 +1,6 @@
 package com.ditchoom.websocket
 
-internal actual fun newInflater(): WsInflater = ZlibInflater()
+import com.ditchoom.buffer.BufferFactory
+
+context(memory: BufferFactory)
+internal actual fun newInflater(): WsInflater = ZlibInflater(memory)
