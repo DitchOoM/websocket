@@ -7,6 +7,7 @@ import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.managed
+import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.buffer.writeString
 import com.ditchoom.http.RequestContent
 import com.ditchoom.http.ResponseEvents
@@ -20,11 +21,9 @@ import com.ditchoom.outcome.Failure
 import com.ditchoom.outcome.Limit
 import com.ditchoom.outcome.LossKind
 import com.ditchoom.outcome.PeerReason
-import com.ditchoom.sansio.ChainedBytes
 import com.ditchoom.sansio.Credit
 import com.ditchoom.sansio.Fields
 import com.ditchoom.sansio.Inlet
-import com.ditchoom.sansio.Kept
 import com.ditchoom.sansio.LaneWake
 import com.ditchoom.sansio.Machine
 import com.ditchoom.sansio.Mark
@@ -217,7 +216,7 @@ internal class WsCarrier(
                 checkSwitch(response.fields, request, expectedAccept, { negotiated = it }, { refusal = WsRefusal.Invalid(it) })
             }
 
-            override fun piece(content: Kept) = content.release()
+            override fun piece(content: ByteSegments) = content.close()
 
             override fun ended(
                 end: End,
@@ -764,17 +763,16 @@ internal class WsCarrier(
             }
 
             override fun link(
-                body: ChainedBytes,
+                body: ByteSegments,
                 mark: Mark,
             ): Put {
                 sync()
                 val u = up!!
-                val size = body.remaining()
+                val size = body.size.inWholeBytes.toInt()
                 if (framesCount >= FRAME_SLOTS - 1 || !u.ensure(size)) return Put.Full
                 val view = u.writeView()
-                val at = body.position()
-                view.write(body)
-                body.position(at + size)
+                body.forEachRun { view.write(it) }
+                body.close()
                 u.wrote()
                 cut(mark)
                 return Put.Taken
@@ -1004,12 +1002,12 @@ internal class WsCarrier(
 
         override val bytes: ReadBuffer get() = lower.bytes
 
-        override fun keep(length: Int): Kept = lower.keep(length)
+        override fun keep(length: Int): ByteSegments = lower.keep(length)
 
         override fun keep(
             length: Int,
             credit: Credit,
-        ): Kept = lower.keep(length, credit)
+        ): ByteSegments = lower.keep(length, credit)
     }
 
     /** The carrier's own unread bytes; a keep copies into a recycled buffer. */
@@ -1017,7 +1015,7 @@ internal class WsCarrier(
         object : Inlet {
             override val bytes: ReadBuffer get() = pending!!.buffer
 
-            override fun keep(length: Int): Kept {
+            override fun keep(length: Int): ByteSegments {
                 val b = pending!!.buffer
                 val at = b.position()
                 if (length < 0 || length > b.remaining()) throw KeptPastOffered(length, b.remaining())
@@ -1030,7 +1028,7 @@ internal class WsCarrier(
             override fun keep(
                 length: Int,
                 credit: Credit,
-            ): Kept {
+            ): ByteSegments {
                 val b = pending!!.buffer
                 val at = b.position()
                 if (length < 0 || length > b.remaining()) throw KeptPastOffered(length, b.remaining())
@@ -1104,12 +1102,12 @@ internal class WsCarrier(
 private object NoBytes : Inlet {
     override val bytes: ReadBuffer get() = ReadBuffer.EMPTY_BUFFER
 
-    override fun keep(length: Int): Kept = throw KeptPastOffered(length, 0)
+    override fun keep(length: Int): ByteSegments = throw KeptPastOffered(length, 0)
 
     override fun keep(
         length: Int,
         credit: Credit,
-    ): Kept = throw KeptPastOffered(length, 0)
+    ): ByteSegments = throw KeptPastOffered(length, 0)
 }
 
 /** A machine kept [length] bytes of an offer that had [unread]. A bug in that machine. */

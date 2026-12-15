@@ -1,7 +1,10 @@
+@file:OptIn(com.ditchoom.buffer.InternalBufferApi::class)
+
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.managed
+import com.ditchoom.buffer.pool.foreignByteSegments
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Failure
 import com.ditchoom.outcome.Limit
@@ -100,7 +103,7 @@ class WsCarrierTest {
                 ): com.ditchoom.sansio.Next {
                     if (!linked) {
                         linked = true
-                        out.link(body, Mark.EndOfMessage)
+                        out.link(foreignByteSegments(listOf(body)) {}, Mark.EndOfMessage)
                     }
                     return com.ditchoom.sansio.Next.Idle
                 }

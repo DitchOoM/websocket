@@ -1,3 +1,5 @@
+@file:OptIn(com.ditchoom.buffer.InternalBufferApi::class)
+
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
@@ -5,6 +7,10 @@ import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.bytes
+import com.ditchoom.buffer.pool.ByteSegments
+import com.ditchoom.buffer.pool.RunRelease
+import com.ditchoom.buffer.pool.byteSegmentsOfRun
+import com.ditchoom.buffer.pool.runCountOf
 import com.ditchoom.outcome.CodeDecoder
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Failure
@@ -16,7 +22,6 @@ import com.ditchoom.sansio.Clock
 import com.ditchoom.sansio.Credit
 import com.ditchoom.sansio.Driven
 import com.ditchoom.sansio.Inlet
-import com.ditchoom.sansio.Kept
 import com.ditchoom.sansio.LaneWake
 import com.ditchoom.sansio.Limits
 import com.ditchoom.sansio.LinkInfo
@@ -458,17 +463,17 @@ private class PushLane(
 
         override val bytes: ReadBuffer get() = msg.bytes
 
-        override fun keep(length: Int): Kept = keepOf(length, UncountedCredit)
+        override fun keep(length: Int): ByteSegments = keepOf(length, UncountedCredit)
 
         override fun keep(
             length: Int,
             credit: Credit,
-        ): Kept = keepOf(length, credit)
+        ): ByteSegments = keepOf(length, credit)
 
         private fun keepOf(
             length: Int,
             credit: Credit,
-        ): Kept {
+        ): ByteSegments {
             val b = msg.bytes
             if (length < 0 || length > b.remaining()) throw KeptPastOffered(length, b.remaining())
             val at = b.position()
@@ -478,7 +483,7 @@ private class PushLane(
             b.setLimit(limit)
             b.position(at + length)
             msg.kept += length
-            return PushKept(slice, length, held, credit, wake)
+            return byteSegmentsOfRun(slice, PushKept(length, held, credit, wake).release)
         }
     }
 
@@ -502,11 +507,11 @@ private class PushLane(
             }
 
             override fun link(
-                body: ReadBuffer,
+                body: ByteSegments,
                 mark: Mark,
             ): Put {
                 if (ours != Ours.Open) throw PushWroteAfterFinished()
-                val size = body.remaining()
+                val size = body.size.inWholeBytes.toInt()
                 val queued = link.bufferedAmount
                 if (queued > 0 && queued + size > limits.maxQueuedSendBytes.inWholeBytes) {
                     roomRetryAt = flushedAt.raw + ROOM_POLL_NANOS
@@ -514,14 +519,17 @@ private class PushLane(
                 }
                 if (mark == Mark.None) {
                     if (size > staging.remaining()) return Put.Full
-                    staging.write(body)
+                    body.forEachRun { staging.write(it) }
+                    body.close()
                     return Put.Taken
                 }
-                if (staging.position() == 0) {
-                    link.send(layer.sendKind, body)
-                    body.position(body.limit())
+                if (staging.position() == 0 && body.runCountOf() <= 1) {
+                    // One run, nothing staged: the platform takes the run itself (it copies before send returns).
+                    body.forEachRun { link.send(layer.sendKind, it) }
+                    body.close()
                 } else if (size <= staging.remaining()) {
-                    staging.write(body)
+                    body.forEachRun { staging.write(it) }
+                    body.close()
                     sendStaged()
                 } else {
                     val whole = BufferFactory.Default.allocate((staging.position() + size).bytes)
@@ -529,7 +537,8 @@ private class PushLane(
                     staging.position(0)
                     whole.write(staging)
                     staging.resetForWrite()
-                    whole.write(body)
+                    body.forEachRun { whole.write(it) }
+                    body.close()
                     whole.resetForRead()
                     link.send(layer.sendKind, whole)
                 }
@@ -564,17 +573,18 @@ private val UncountedCredit = Credit()
 
 /** A message kept past the call that lent it: its bytes stay counted held until it is released, once, from any thread. */
 private class PushKept(
-    override val bytes: ReadBuffer,
     private val length: Int,
     private val held: AtomicLong,
     private val credit: Credit,
     private val wake: LaneWake,
-) : Kept {
+) {
     private val state = AtomicInt(1)
 
-    override fun release() {
-        if (!state.compareAndSet(1, 0)) return
-        held.addAndFetch(-length.toLong())
-        if (credit !== UncountedCredit) credit.released(length.bytes, wake)
-    }
+    val release =
+        RunRelease {
+            if (state.compareAndSet(1, 0)) {
+                held.addAndFetch(-length.toLong())
+                if (credit !== UncountedCredit) credit.released(length.bytes, wake)
+            }
+        }
 }

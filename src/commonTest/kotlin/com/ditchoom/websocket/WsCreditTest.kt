@@ -3,10 +3,10 @@ package com.ditchoom.websocket
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.managed
+import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.outcome.Failure
 import com.ditchoom.sansio.Credit
 import com.ditchoom.sansio.Inlet
-import com.ditchoom.sansio.Kept
 import com.ditchoom.sansio.LaneWake
 import com.ditchoom.sansio.Limits
 import com.ditchoom.sansio.Machine
@@ -25,7 +25,7 @@ import kotlin.test.assertEquals
 private class CreditKeeper(
     private val credit: Credit,
 ) : Machine {
-    val kept = mutableListOf<Kept>()
+    val kept = mutableListOf<ByteSegments>()
     var taken = 0L
 
     override fun onBytes(
@@ -79,9 +79,9 @@ class WsCreditTest {
         h.feed(serverFrame(2, ByteArray(3000) { 1 }, fin = false).buffer())
         h.feed(serverFrame(0, ByteArray(7000) { 2 }).buffer())
         val message = keeper.kept.single()
-        assertEquals(10_000, message.bytes.remaining())
+        assertEquals(10_000L, message.size.inWholeBytes)
         assertEquals(0L, keeper.taken)
-        message.release()
+        message.close()
         assertEquals(10_000L, keeper.taken, "the release woke the lane and its flush took the credit")
     }
 }

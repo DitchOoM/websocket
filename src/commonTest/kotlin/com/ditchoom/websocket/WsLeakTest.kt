@@ -6,9 +6,9 @@ import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.managed
+import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.outcome.Failure
 import com.ditchoom.sansio.Inlet
-import com.ditchoom.sansio.Kept
 import com.ditchoom.sansio.Limits
 import com.ditchoom.sansio.Machine
 import com.ditchoom.sansio.Mark
@@ -56,7 +56,7 @@ private class CountingFactory : BufferFactory {
 
 /** Keeps every message past its call and holds the slices for the test to release. */
 private class Keeper : Machine {
-    val kept = mutableListOf<Kept>()
+    val kept = mutableListOf<ByteSegments>()
     var ended: Failure? = null
 
     override fun onBytes(
@@ -117,11 +117,11 @@ class WsLeakTest {
             h.feed(serverFrame(2, ByteArray(out.writeAt - 4) { out.buffer[it] }, rsv1 = true).buffer())
             z.close()
             assertEquals(2, keeper.kept.size)
-            keeper.kept.removeAt(0).release()
+            keeper.kept.removeAt(0).close()
             h.lose()
             assertTrue(keeper.ended != null)
             // Released after the end: freed then, not parked on a pool nobody pops.
-            keeper.kept.forEach { it.release() }
+            keeper.kept.forEach { it.close() }
             assertTrue(factory.allocated > 0)
             assertEquals(
                 0,

@@ -1,9 +1,16 @@
+@file:OptIn(com.ditchoom.buffer.InternalBufferApi::class)
+
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.managed
+import com.ditchoom.buffer.pool.ByteSegments
+import com.ditchoom.buffer.pool.RunRelease
+import com.ditchoom.buffer.pool.byteSegmentsOf
+import com.ditchoom.buffer.pool.byteSegmentsOfRun
+import com.ditchoom.buffer.pool.handleOf
 import com.ditchoom.buffer.readString
 import com.ditchoom.buffer.writeString
 import com.ditchoom.outcome.Busy
@@ -14,7 +21,6 @@ import com.ditchoom.outcome.Failure
 import com.ditchoom.outcome.Outcome
 import com.ditchoom.outcome.WireCode
 import com.ditchoom.sansio.Inlet
-import com.ditchoom.sansio.Kept
 import com.ditchoom.sansio.Limits
 import com.ditchoom.sansio.LinkAttempt
 import com.ditchoom.sansio.Machine
@@ -192,9 +198,9 @@ internal class WsClient(
             if (mark != Mark.EndOfMessage) return Want.More
             val n = input.bytes.remaining()
             val kind = messages().receiving
-            val kept = if (n == 0) EmptyKept else input.keep(n)
+            val kept = if (n == 0) EMPTY_MESSAGE else handleOf(input.keep(n))
             if (!inbox.offer(kind, kept)) {
-                kept.release()
+                if (kept != EMPTY_MESSAGE) byteSegmentsOf(kept).close()
                 overflowed = true
             }
             return Want.More
@@ -210,7 +216,12 @@ internal class WsClient(
             while (owed.isNotEmpty()) {
                 val op = owed.first()
                 ws.sending(op.kind)
-                if (out.link(op.body, Mark.EndOfMessage) == Put.Full) return Next.Idle
+                // The caller's body, lent until its send settles: linked as a run with nothing to release.
+                val body = byteSegmentsOfRun(op.body, Lent)
+                if (out.link(body, Mark.EndOfMessage) == Put.Full) {
+                    body.close()
+                    return Next.Idle
+                }
                 owed.removeFirst()
                 session.settle(op.seq, OpResult(0)).let { }
             }
@@ -267,10 +278,22 @@ private class CloseOp(
 /** The machine was built without a WebSocket carrier beneath it. A bug in the stack's assembly. */
 internal class NoCarrier : IllegalStateException()
 
-private object EmptyKept : Kept {
-    override val bytes: ReadBuffer get() = ReadBuffer.EMPTY_BUFFER
+/** A run over a caller's body, which stays the caller's: nothing to give back. Made once. */
+private val Lent = RunRelease { }
 
-    override fun release() = Unit
+/** An empty message: nothing kept, so no handle (a handle's index is never negative). */
+private const val EMPTY_MESSAGE = Long.MIN_VALUE
+
+/** The one run of a kept message, read in place: an inlet keeps a whole message as one run. */
+private fun ByteSegments.onlyRun(): ReadBuffer {
+    var only: ReadBuffer = ReadBuffer.EMPTY_BUFFER
+    var runs = 0
+    forEachRun {
+        only = it
+        runs++
+    }
+    check(runs <= 1) { "a kept message is one run; this one has $runs" }
+    return only
 }
 
 /**
@@ -281,7 +304,9 @@ internal class Inbox(
     private val capacity: Int,
 ) {
     private val kinds = IntArray(capacity)
-    private val items = arrayOfNulls<Kept>(capacity)
+
+    // Raw handles of the kept messages ([EMPTY_MESSAGE] for an empty one): an array of the value class would box each.
+    private val items = LongArray(capacity)
     private val head = AtomicInt(0)
     private val tail = AtomicInt(0)
     private val waiter = AtomicReference<CancellableContinuation<Unit>?>(null)
@@ -294,7 +319,7 @@ internal class Inbox(
     /** Lane: false when [capacity] messages are already waiting. */
     fun offer(
         kind: WsKind,
-        kept: Kept,
+        kept: Long,
     ): Boolean {
         val t = tail.load()
         if (t - head.load() == capacity) return false
@@ -320,8 +345,8 @@ internal class Inbox(
             val h = head.load()
             if (h == tail.load()) return
             val slot = h % capacity
-            items[slot]?.release()
-            items[slot] = null
+            if (items[slot] != EMPTY_MESSAGE) byteSegmentsOf(items[slot]).close()
+            items[slot] = 0L
             head.store(h + 1)
         }
     }
@@ -357,15 +382,15 @@ internal class Inbox(
             val h = head.load()
             if (h != tail.load()) {
                 val slot = h % capacity
-                val kept = items[slot]!!
-                items[slot] = null
+                val kept = items[slot]
+                items[slot] = 0L
                 message.kind = WsKind.ofOpcode(kinds[slot])
-                message.bytes = kept.bytes
+                message.bytes = if (kept == EMPTY_MESSAGE) ReadBuffer.EMPTY_BUFFER else byteSegmentsOf(kept).onlyRun()
                 try {
                     each(message)
                 } finally {
                     message.bytes = ReadBuffer.EMPTY_BUFFER
-                    kept.release()
+                    if (kept != EMPTY_MESSAGE) byteSegmentsOf(kept).close()
                     head.store(h + 1)
                 }
                 return true
