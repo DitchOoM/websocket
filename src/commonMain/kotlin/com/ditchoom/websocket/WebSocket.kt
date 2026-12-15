@@ -143,6 +143,9 @@ private class Stacked(
 
     override val clock: Clock get() = below.clock
 
+    /** The rung below's: a WebSocket's frames are made where the link's bytes are. */
+    override val memory: BufferFactory get() = below.memory
+
     // The rung below knows its network and its pace: a WebSocket stacked on it redials as it does.
     override suspend fun idle(
         until: Nanos,

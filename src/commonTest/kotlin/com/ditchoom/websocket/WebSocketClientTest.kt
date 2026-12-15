@@ -1,5 +1,7 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.managed
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Failure
 import com.ditchoom.outcome.Outcome
@@ -27,6 +29,8 @@ class WebSocketClientTest {
     private class Throwing(
         override val clock: Clock,
     ) : Transport {
+        override val memory: BufferFactory = BufferFactory.managed()
+
         override suspend fun run(session: Driven): Failure = throw IllegalStateException("read loop died")
     }
 

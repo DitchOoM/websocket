@@ -69,6 +69,9 @@ internal class PushTransport(
 ) : com.ditchoom.sansio.Transport {
     override val clock: Clock get() = PushClock
 
+    /** What this link stages its sends and keeps its messages in: the platform's socket copies on send, so plain memory. */
+    override val memory: BufferFactory get() = BufferFactory.Default
+
     override suspend fun run(session: Driven): Failure {
         val events = Channel<Event>(Channel.UNLIMITED)
         val held = AtomicLong(0)

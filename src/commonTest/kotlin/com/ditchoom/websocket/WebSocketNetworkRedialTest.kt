@@ -1,5 +1,7 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.managed
 import com.ditchoom.network.InternetAccess
 import com.ditchoom.network.NetworkId
 import com.ditchoom.network.NetworkKind
@@ -103,6 +105,8 @@ class WebSocketNetworkRedialTest {
         override val clock: TestClock,
         private val config: TransportConfig,
     ) : Transport {
+        override val memory: BufferFactory = BufferFactory.managed()
+
         val dialsAt = ArrayList<Long>()
 
         override suspend fun run(session: Driven): Failure {
