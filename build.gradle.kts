@@ -238,3 +238,13 @@ val jvmTestC1 by tasks.registering(Test::class) {
     providers.gradleProperty("allocJfr").orNull?.let { jvmArgs("-XX:StartFlightRecording=settings=profile,filename=$it") }
     filter { includeTestsMatching("*AllocationGate*") }
 }
+
+// Kotlin 2.5 wraps the continuation of every tail-call suspend function (one with no state machine of its own) in an
+// async-stack-trace entry for debuggers: an Object[] of its arguments, boxed, on every call. The call is an identity at
+// run time, but the array is allocated wherever the JIT does not remove it (C1, Android): 64 B a QoS 0 publish on the
+// C1 allocation lane. Every JVM compilation opts out, as socket's do; a debugger loses a frame on a tail-call function.
+allprojects {
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile>().configureEach {
+        compilerOptions.freeCompilerArgs.add("-XXLanguage:-WrapContinuationForTailCallFunctions")
+    }
+}
