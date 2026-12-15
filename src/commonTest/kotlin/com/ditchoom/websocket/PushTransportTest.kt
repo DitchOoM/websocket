@@ -101,8 +101,8 @@ class PushTransportTest {
             client(connector).use { ws ->
                 connector.text("hello")
                 connector.binary(1, 2, 3)
-                assertEquals(WsKind.Text to "hello", ws.receive { it.kind to it.text() }.message())
-                val bin = ws.receive { it.kind to it.bytes.toBytes().toList() }.message()
+                assertEquals(WsKind.Text to "hello", ws.read { it.kind to it.text() }.message())
+                val bin = ws.read { it.kind to it.bytes.toBytes().toList() }.message()
                 assertEquals(WsKind.Binary to listOf<Byte>(1, 2, 3), bin)
                 ws.send("out")
                 ws.send(byteArrayOf(9, 8).buffer(), WsKind.Binary)
@@ -123,7 +123,7 @@ class PushTransportTest {
             val connector = FakeConnector()
             client(connector).use { ws ->
                 connector.listener.closed(4001, "bye")
-                val end = ws.receive { it.text() }.ended()
+                val end = ws.read { it.text() }.ended()
                 val closed = assertIs<End.PeerClosed>(end, "$end")
                 assertEquals(4001L, closed.code.let { (it as com.ditchoom.outcome.WireCode).wire })
                 assertEquals("Text(bye)", closed.reason.toString())
@@ -163,7 +163,7 @@ class PushTransportTest {
                 connector.listener.message(WsKind.Binary, ByteArray(60).buffer())
                 connector.listener.message(WsKind.Binary, ByteArray(60).buffer())
                 val got = mutableListOf<Int>()
-                val end = ws.receiveEach { got += it.bytes.remaining() }
+                val end = ws.readEach { got += it.bytes.remaining() }
                 val overrun = assertIs<End.Overrun>(end, "$end")
                 assertEquals(Limit.HeldBytes, overrun.which)
                 assertEquals(100L, overrun.bound)
@@ -180,7 +180,7 @@ class PushTransportTest {
             client(connector, limits).use { ws ->
                 repeat(5) {
                     connector.listener.message(WsKind.Binary, ByteArray(60).buffer())
-                    assertEquals(60, ws.receive { it.bytes.remaining() }.message())
+                    assertEquals(60, ws.read { it.bytes.remaining() }.message())
                 }
             }
         }
@@ -192,7 +192,7 @@ class PushTransportTest {
             val limits = Limits.Default.withMaxMessageBytes(10.bytes)
             client(connector, limits).use { ws ->
                 connector.listener.message(WsKind.Binary, ByteArray(11).buffer())
-                val end = ws.receive { it.text() }.ended()
+                val end = ws.read { it.text() }.ended()
                 assertEquals(Limit.MessageBytes, assertIs<End.Overrun>(end).which)
             }
         }

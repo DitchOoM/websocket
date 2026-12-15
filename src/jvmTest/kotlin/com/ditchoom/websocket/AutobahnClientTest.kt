@@ -43,7 +43,7 @@ class AutobahnClientTest {
             val count =
                 WebSocket.connect(transport, request("/getCaseCount")) { ws ->
                     ws
-                        .receive { it.text() }
+                        .read { it.text() }
                         .message()
                         .trim()
                         .toInt()
@@ -60,13 +60,13 @@ class AutobahnClientTest {
                             request("/runCase?case=$case&agent=$agent").withCompression(compression),
                             WsCloseCode.Decoder,
                             Limits.Default,
-                        ) { ws -> ws.receiveEach { m -> ws.send(m.bytes, m.kind) } }
+                        ) { ws -> ws.readEach { m -> ws.send(m.bytes, m.kind) } }
                     }
                 val ms = (System.nanoTime() - started) / 1_000_000
                 if (end == null) stuck += case
                 println("case $case: ${end ?: "TIMED OUT"} in $ms ms")
             }
-            WebSocket.connect(transport, request("/updateReports?agent=$agent")) { ws -> ws.receiveEach { } }
+            WebSocket.connect(transport, request("/updateReports?agent=$agent")) { ws -> ws.readEach { } }
             assertTrue(stuck.isEmpty(), "cases that never ended: $stuck")
             val verdicts = readVerdicts()
             println(AutobahnVerdict.table(verdicts))

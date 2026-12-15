@@ -24,12 +24,12 @@ import kotlin.random.Random
 
 /**
  * A WebSocket client connection (RFC 6455): messages in as a [ReceiveStream], messages out through [send]. One message
- * at a time is received ([receiveEach] / [receive]); any number of senders may [send] at once.
+ * at a time is received ([readEach] / [read]); any number of senders may [send] at once.
  *
  * ```
  * WebSocket.connect(ClientSocket.transport("echo.example.com", 80, TransportConfig.Default), WsRequest("echo.example.com", "/")) { ws ->
  *     ws.send("hello")
- *     ws.receive { it.text() }.fold({ println(it) }, { println("ended: $it") })
+ *     ws.read { it.text() }.fold({ println(it) }, { println("ended: $it") })
  * }
  * ```
  *
@@ -39,9 +39,9 @@ import kotlin.random.Random
 public class WebSocket internal constructor(
     private val client: WsClient,
 ) : ReceiveStream<WsMessage> {
-    override suspend fun receiveEach(each: FlowCollector<WsMessage>): End = client.inbox.receiveEach(each)
+    override suspend fun readEach(each: FlowCollector<WsMessage>): End = client.inbox.receiveEach(each)
 
-    override suspend fun <R> receive(block: suspend (WsMessage) -> R): Outcome<R> = client.inbox.receive(block)
+    override suspend fun <R> read(block: suspend (WsMessage) -> R): Outcome<R> = client.inbox.receive(block)
 
     override val state: StateFlow<StreamState> get() = client.inbox.state
 

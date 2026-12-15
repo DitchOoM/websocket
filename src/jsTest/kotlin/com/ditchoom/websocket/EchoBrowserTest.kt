@@ -53,7 +53,7 @@ class EchoBrowserTest {
         page {
             WebSocket.connect(request("/echo")) { ws ->
                 ws.send("héllo ✓ 😀")
-                val (kind, text) = ws.receive { it.kind to it.text() }.message()
+                val (kind, text) = ws.read { it.kind to it.text() }.message()
                 assertEquals(WsKind.Text, kind)
                 assertEquals("héllo ✓ 😀", text)
             }
@@ -65,7 +65,7 @@ class EchoBrowserTest {
             val payload = ByteArray(256) { it.toByte() }
             WebSocket.connect(request("/echo")) { ws ->
                 ws.send(bufferOf(payload), WsKind.Binary)
-                val (kind, bytes) = ws.receive { it.kind to bytesOf(it.bytes) }.message()
+                val (kind, bytes) = ws.read { it.kind to bytesOf(it.bytes) }.message()
                 assertEquals(WsKind.Binary, kind)
                 assertContentEquals(payload, bytes)
             }
@@ -77,7 +77,7 @@ class EchoBrowserTest {
             val payload = ByteArray(5 shl 20) { (it * 31).toByte() }
             WebSocket.connect(request("/echo")) { ws ->
                 ws.send(bufferOf(payload), WsKind.Binary)
-                val bytes = ws.receive { bytesOf(it.bytes) }.message()
+                val bytes = ws.read { bytesOf(it.bytes) }.message()
                 assertContentEquals(payload, bytes)
             }
         }
@@ -93,7 +93,7 @@ class EchoBrowserTest {
             assertEquals(4000L, (closed.code as WireCode).wire)
             // The server kept what the close frame carried: read it back on the next connection.
             WebSocket.connect(request("/last-close")) { ws ->
-                assertEquals("4000:because", ws.receive { it.text() }.message())
+                assertEquals("4000:because", ws.read { it.text() }.message())
             }
         }
 
@@ -101,7 +101,7 @@ class EchoBrowserTest {
     fun aServerCloseEndsTheStreamWithItsCodeAndReason() =
         page {
             WebSocket.connect(request("/close")) { ws ->
-                val end = ws.receive { it.text() }.ended()
+                val end = ws.read { it.text() }.ended()
                 val closed = assertIs<End.PeerClosed>(end, "$end")
                 assertEquals(4001L, (closed.code as WireCode).wire)
                 assertEquals("Text(bye)", closed.reason.toString())
@@ -112,7 +112,7 @@ class EchoBrowserTest {
     fun theOfferedSubprotocolIsTheOneTheServerAnswers() =
         page {
             WebSocket.connect(request("/protocol").withSubprotocol(Subprotocol.Mqtt)) { ws ->
-                assertEquals("mqtt", ws.receive { it.text() }.message())
+                assertEquals("mqtt", ws.read { it.text() }.message())
             }
         }
 
@@ -133,7 +133,7 @@ class EchoBrowserTest {
                 // The server pushes 64 MiB in 1 MiB messages; nothing is received yet, so every one is held.
                 delay(1_500)
                 var held = 0
-                val end = ws.receiveEach { held += it.bytes.remaining() }
+                val end = ws.readEach { held += it.bytes.remaining() }
                 val overrun = assertIs<End.Overrun>(end, "$end")
                 assertEquals(Limit.HeldBytes, overrun.which)
                 assertEquals(4L shl 20, overrun.bound)

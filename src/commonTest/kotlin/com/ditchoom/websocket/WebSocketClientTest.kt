@@ -37,7 +37,7 @@ class WebSocketClientTest {
             val result =
                 WebSocket.connect(Throwing(VirtualClock()), request) { ws ->
                     // Virtual time: a hang fails here at once instead of stalling the run.
-                    val r = withTimeout(60.seconds) { ws.receive { it.text() } }
+                    val r = withTimeout(60.seconds) { ws.read { it.text() } }
                     val s = ws.send("late")
                     r to s
                 }
@@ -57,7 +57,7 @@ class WebSocketClientTest {
                 async {
                     WebSocket.connect(transport, request) { ws ->
                         assertEquals(Outcome.Ok, ws.send("hello"))
-                        val echoed = ws.receive { it.text() }
+                        val echoed = ws.read { it.text() }
                         val text = echoed.fold({ it }, { error("ended: $it") })
                         text to ws.close(WsCloseCode.Normal, "done")
                     }
