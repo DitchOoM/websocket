@@ -158,7 +158,7 @@ internal class WsCarrier(
     override fun probe(now: Nanos) {
         if (phase != P_OPEN || output != OUT_OPEN) return
         pingOwed = true
-        pingAt = now.raw + request.probeWithin.inWholeNanoseconds
+        pingAt = deadline(now.raw, request.probeWithin)
     }
 
     // ── Machine ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -180,7 +180,7 @@ internal class WsCarrier(
         if (abortOwed) return Next.abort(ABORT)
         if (phase == P_START) {
             phase = P_HANDSHAKE
-            handshakeAt = now.raw + request.handshakeWithin.inWholeNanoseconds
+            handshakeAt = deadline(now.raw, request.handshakeWithin)
             val begun = h1.upgrade(context(headMemory) { upgradeHead(request, key) }, RequestContent.None, events, framer)
             if (begun != com.ditchoom.http.h1.Begun.Started) return abort(End.Lost(LossKind.Other))
         }
@@ -920,7 +920,7 @@ internal class WsCarrier(
             closeBody.setLimit(closeBodyLength)
             writeControl(room, OP_CLOSE, closeBody)
             output = SENT or by(output)
-            closeAt = now.raw + request.closeWithin.inWholeNanoseconds
+            closeAt = deadline(now.raw, request.closeWithin)
             pongCount = 0
             pingOwed = false
             pingAt = NEVER
@@ -1127,6 +1127,18 @@ public class KeptPastOffered(
     public val unread: Int,
 ) : IllegalStateException() {
     override fun toString(): String = "KeptPastOffered(length=$length, unread=$unread)"
+}
+
+/**
+ * The clock reading [within] after [now], held at [Long.MAX_VALUE] ("never", as [earliest] reads it) instead of wrapping
+ * negative: an unbounded wait ([kotlin.time.Duration.INFINITE], or any wait past the clock's range) never falls due.
+ */
+internal fun deadline(
+    now: Long,
+    within: kotlin.time.Duration,
+): Long {
+    val wait = within.inWholeNanoseconds
+    return if (wait > Long.MAX_VALUE - now) Long.MAX_VALUE else now + wait
 }
 
 /** As [next], and no later than [at] ([Long.MAX_VALUE]: never). */

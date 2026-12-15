@@ -159,4 +159,20 @@ class WsCloseWhileReadingTest {
                 assertTrue(first.isCompleted && second.isCompleted, "first ${first.isCompleted} second ${second.isCompleted}")
             }
         }
+
+    @Test
+    fun anUnboundedCloseWaitKeepsWaitingForThePeer() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = Connector()
+            val patient = WsRequest("example.com", "/echo").withCloseWithin(kotlin.time.Duration.INFINITE)
+            val transport = PushTransport(connector, patient, WsCloseCode.Decoder, Limits.Default, sendable, BufferFactory.managed())
+            var closed: End? = null
+            WsClient(transport, patient.closeWithin, Limits.Default, sendable).use { ws ->
+                val closer = launch { closed = ws.close(WsCloseCode.Normal, "") }
+                assertTrue(!closer.isCompleted, "close() gave up at once: $closed")
+                connector.listener.closed(1000, "")
+                assertTrue(closer.isCompleted)
+            }
+            assertIs<End.WeClosed>(closed)
+        }
 }

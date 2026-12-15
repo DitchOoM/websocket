@@ -432,7 +432,7 @@ private class PushLane(
         if (phase !is Phase.Over && ours == Ours.FinishOwed) {
             ours = Ours.Finished
             phase = Phase.CloseSent
-            closeDeadline = now.raw + request.closeWithin.inWholeNanoseconds
+            closeDeadline = deadline(now.raw, request.closeWithin)
             link.close(layer.closeCode, layer.closeReason)
         }
         return again && phase !is Phase.Over
