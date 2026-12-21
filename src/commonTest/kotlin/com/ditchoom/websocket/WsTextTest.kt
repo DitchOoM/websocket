@@ -215,6 +215,74 @@ class WsTextTest {
             refused(listOf(serverFrame(1, hex(0xFF))))
         }
 
+    // ── empty messages (RFC 6455 §5.6: a payload can be 0 bytes) ────────────────────────────────────────────────
+
+    private suspend fun TestScope.delivers(
+        frames: List<ByteArray>,
+        expected: List<Pair<WsKind, List<Byte>>>,
+    ) {
+        val got = mutableListOf<Pair<WsKind, List<Byte>>>()
+        connected(
+            body = { ws -> repeat(expected.size) { ws.read { got += it.kind to it.bytes.toBytes().toList() } } },
+            drive = { h -> for (f in frames) h.feed(f.buffer()) },
+        )
+        assertEquals(expected, got)
+    }
+
+    @Test
+    fun anEmptyTextMessageIsDeliveredAsText() =
+        runTest(UnconfinedTestDispatcher()) {
+            delivers(listOf(serverFrame(1, ByteArray(0))), listOf(WsKind.Text to emptyList()))
+        }
+
+    @Test
+    fun anEmptyBinaryMessageIsDeliveredAsBinary() =
+        runTest(UnconfinedTestDispatcher()) {
+            delivers(listOf(serverFrame(2, ByteArray(0))), listOf(WsKind.Binary to emptyList()))
+        }
+
+    @Test
+    fun anEmptyFinalFragmentAfterNonEmptyTextFragmentsEndsTheMessage() =
+        runTest(UnconfinedTestDispatcher()) {
+            val ab = "ab".encodeToByteArray()
+            delivers(
+                listOf(serverFrame(1, ab, fin = false), serverFrame(0, "c".encodeToByteArray(), fin = false), serverFrame(0, ByteArray(0))),
+                listOf(WsKind.Text to "abc".encodeToByteArray().toList()),
+            )
+        }
+
+    @Test
+    fun anEmptyFinalFragmentAfterNonEmptyBinaryFragmentsEndsTheMessage() =
+        runTest(UnconfinedTestDispatcher()) {
+            delivers(
+                listOf(serverFrame(2, byteArrayOf(1, 2), fin = false), serverFrame(0, ByteArray(0))),
+                listOf(WsKind.Binary to listOf<Byte>(1, 2)),
+            )
+        }
+
+    @Test
+    fun anEmptyFirstTextFragmentThenTheRestIsOneMessage() =
+        runTest(UnconfinedTestDispatcher()) {
+            delivers(
+                listOf(serverFrame(1, ByteArray(0), fin = false), serverFrame(0, "hi".encodeToByteArray())),
+                listOf(WsKind.Text to "hi".encodeToByteArray().toList()),
+            )
+        }
+
+    @Test
+    fun emptyMessagesBetweenOthersKeepTheirOrder() =
+        runTest(UnconfinedTestDispatcher()) {
+            delivers(
+                listOf(serverFrame(1, "a".encodeToByteArray()), serverFrame(1, ByteArray(0)), serverFrame(2, ByteArray(0)), serverFrame(1, "b".encodeToByteArray())),
+                listOf(
+                    WsKind.Text to listOf('a'.code.toByte()),
+                    WsKind.Text to emptyList(),
+                    WsKind.Binary to emptyList(),
+                    WsKind.Text to listOf('b'.code.toByte()),
+                ),
+            )
+        }
+
     // ── control frames between fragments ────────────────────────────────────────────────────────────────────────
 
     @Test
