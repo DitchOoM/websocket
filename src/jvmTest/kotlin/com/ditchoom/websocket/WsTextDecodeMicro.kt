@@ -106,7 +106,9 @@ class WsTextDecodeMicro {
                 }
                 val ns = (System.nanoTime() - t0).toDouble() / ops
                 val bytes = (threads.getThreadAllocatedBytes(self) - a0).toDouble() / ops
-                val line = "$impl\t$round\t${cell.content}\t${cell.size}\t${cell.variant}\t$ops\t${"%.1f".format(ns)}\t${"%.0f".format(bytes)}"
+                val nsText = "%.1f".format(ns)
+                val bytesText = "%.0f".format(bytes)
+                val line = "$impl\t$round\t${cell.content}\t${cell.size}\t${cell.variant}\t$ops\t$nsText\t$bytesText"
                 println(line)
                 if (round > 0) out.appendText(line + "\n")
             }
