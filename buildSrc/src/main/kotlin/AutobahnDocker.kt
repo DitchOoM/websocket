@@ -1,11 +1,12 @@
 import org.gradle.api.DefaultTask
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.TaskAction
 import org.gradle.workers.WorkAction
 import org.gradle.workers.WorkParameters
 import org.gradle.workers.WorkerExecutor
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.ServerSocket
 import java.net.URL
 import javax.inject.Inject
 
@@ -36,17 +37,23 @@ abstract class AutobahnDockerTask : DefaultTask() {
     @Inject
     abstract fun getWorkerExecutor(): WorkerExecutor
 
+    /** Host port the fuzzingserver listens on (same number inside and outside the container). */
+    @get:Input
+    abstract val port: Property<Int>
+
     @TaskAction
     fun runDocker() {
         val workQueue = getWorkerExecutor().noIsolation()
         workQueue.submit(AutobahnDockerContainer::class.java) { parameters ->
             parameters.projectDir = project.projectDir
+            parameters.port = port.get()
         }
     }
 }
 
 interface AutobahnDockerParams : WorkParameters {
     var projectDir: File
+    var port: Int
 }
 
 abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
@@ -62,7 +69,7 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
         AutobahnServerState.file(parameters.projectDir).delete()
         // Port of an already-running remote server (AUTOBAHN_HOST); the local container's port is
         // chosen by the runtime below.
-        val remotePort = System.getenv("AUTOBAHN_PORT")?.toIntOrNull() ?: 9001
+        val remotePort = parameters.port
         val remoteHost = System.getenv("AUTOBAHN_HOST")
         // Image + runtime overrides, mirroring .github/scripts/start_fuzzingserver.sh.
         // AUTOBAHN_IMAGE selects the multi-arch Alpine image built from .docker/autobahn
@@ -133,10 +140,10 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
             }
         // The fuzzingserver rejects any handshake whose Host header port differs from the port in its
         // spec's `url` ("port N in HTTP Host header does not match server listening port", HTTP 400),
-        // so a runtime-chosen host port that differs from the container's would be refused. Pick a
-        // free port up front and use that same number on both sides: write a spec with it and
+        // so a runtime-chosen host port that differs from the container's would be refused. The port is
+        // fixed at configuration time (parameters.port); use that same number on both sides: write a spec with it and
         // publish port:port.
-        val port = freePort()
+        val port = parameters.port
         val configDir = File(parameters.projectDir, "build/autobahn/config")
         configDir.mkdirs()
         File(parameters.projectDir, ".docker/config/fuzzingserver.json").readText()
@@ -172,8 +179,6 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
         AutobahnServerState.write(parameters.projectDir, "127.0.0.1", port, containerName, runtime, reportsRoot)
         println("Autobahn fuzzing server is ready on port $port (container $containerName)")
     }
-
-    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
     private fun isContainerRunning(runtime: String, container: String): Boolean {
         val args = if (runtime == "container") listOf(runtime, "list") else listOf(runtime, "ps", "--format", "{{.Names}}")

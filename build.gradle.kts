@@ -1,5 +1,6 @@
 import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
 import java.util.Base64
@@ -221,6 +222,16 @@ val profilingTestPatterns =
 
 val runIntegrationTests = project.hasProperty("integrationTests")
 
+// The fuzzingserver's host port, fixed at configuration time so every consumer agrees on it: the
+// container task publishes it, the test tasks get it as AUTOBAHN_PORT, and the Android instrumented
+// tests get it as an instrumentation argument (they cannot see the host's environment). The server
+// rejects a Host header whose port differs from the one it listens on, so the same number is used
+// inside and outside the container. AUTOBAHN_PORT pins it; otherwise a free port is chosen (9001 for
+// a remote AUTOBAHN_HOST).
+val autobahnHostPort: Int =
+    System.getenv("AUTOBAHN_PORT")?.toIntOrNull()
+        ?: if (System.getenv("AUTOBAHN_HOST").isNullOrEmpty()) ServerSocket(0).use { it.localPort } else 9001
+
 // Filter JVM/Android tests
 tasks.withType<Test>().configureEach {
     failFast = true
@@ -348,6 +359,7 @@ android {
 androidComponents {
     onVariants { variant ->
         val androidTest = (variant as? com.android.build.api.variant.HasAndroidTest)?.androidTest ?: return@onVariants
+        androidTest.instrumentationRunnerArguments.put("autobahnPort", autobahnHostPort.toString())
         val profilingClasses =
             listOf(
                 "com.ditchoom.websocket.ProfilingTest",
@@ -518,14 +530,17 @@ val echoWebsocket =
     tasks.register<EchoWebsocketTask>("echoWebsocket") {
         port.set(8081)
     }
-val autobahnContainer = tasks.register<AutobahnDockerTask>("startAutobahnDockerContainer")
+val autobahnContainer =
+    tasks.register<AutobahnDockerTask>("startAutobahnDockerContainer") {
+        port.set(autobahnHostPort)
+    }
 
 /**
  * `adb reverse` for the Autobahn fuzzingserver + echo server ports so the Android
  * emulator can reach the host's loopback at `localhost:9001` / `:8081`. The host side of
- * the Autobahn reverse is the fuzzingserver's dynamically chosen port (build/autobahn/server.properties);
- * the device side stays 9001, because the emulator's loopback is private to it and the Android
- * tests' default `autobahnPort()` is 9001. Without this the emulator's `localhost`
+ * the Autobahn reverse uses the fuzzingserver's port on both sides (the server refuses a Host
+ * header whose port differs from its own); the instrumented tests read it from the `autobahnPort`
+ * instrumentation argument. Without this the emulator's `localhost`
  * resolves to the emulator's own loopback (where nothing listens) and every
  * integration test under `:connectedDebugAndroidTest -PintegrationTests` fails to
  * connect; the Autobahn report records zero Android cases, so the validator
@@ -538,7 +553,7 @@ val autobahnContainer = tasks.register<AutobahnDockerTask>("startAutobahnDockerC
 val adbReverseForAndroidTests =
     tasks.register("adbReverseForAndroidTests") {
         description =
-            "adb reverse device :9001 -> the fuzzingserver's host port, and :8081, so the emulator reaches the host's servers."
+            "adb reverse the fuzzingserver's port and :8081, so the emulator reaches the host's servers."
         group = "verification"
         doLast {
             // Find adb via ANDROID_SDK_ROOT/platform-tools, then ANDROID_HOME, then PATH.
@@ -559,8 +574,7 @@ val adbReverseForAndroidTests =
                     )
                     return@doLast
                 }
-            val autobahnHostPort = AutobahnServerState.read(projectDir)["port"]?.toIntOrNull() ?: 9001
-            listOf(9001 to autobahnHostPort, 8081 to 8081).forEach { (devicePort, port) ->
+            listOf(autobahnHostPort to autobahnHostPort, 8081 to 8081).forEach { (devicePort, port) ->
                 val rc =
                     ProcessBuilder(adb, "reverse", "tcp:$devicePort", "tcp:$port")
                         .redirectErrorStream(true)
@@ -738,7 +752,7 @@ if (runIntegrationTests) {
     // The fuzzingserver's host port is only known once the container is up, so each test task
     // reads it (build/autobahn/server.properties) right before it forks and passes it as
     // AUTOBAHN_PORT (read by autobahnPort() in the tests). Android's instrumented tests run on the
-    // device and keep the default 9001, which adbReverseForAndroidTests maps to this port.
+    // device and get the same number as an instrumentation argument.
     fun autobahnPortEnv() = AutobahnServerState.read(projectDir)["port"] ?: "9001"
     // Wire actual test execution tasks (not compile/process tasks) to validation
     tasks.withType<Test>().configureEach {
