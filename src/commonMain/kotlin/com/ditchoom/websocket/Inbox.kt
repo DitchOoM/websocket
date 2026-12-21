@@ -416,7 +416,10 @@ internal class Inbox(
             }
         }
 
-        override fun utf8(): WsTextBytes =
-            if (kind == WsKind.Text && check === WsTextCheck.Checked) WsTextBytes.Checked(Utf8Bytes(bytes, Utf8Checked.attest(bytes.remaining()))) else WsTextBytes.Unchecked
+        override fun utf8(): WsTextBytes {
+            if (kind != WsKind.Text || check !== WsTextCheck.Checked) return WsTextBytes.Unchecked
+            // The carrier checked every piece of this message as it arrived (Utf8Check), so these bytes carry the buffer library's proof.
+            return WsTextBytes.Checked(Utf8Bytes(bytes, Utf8Checked.attest(bytes.remaining())))
+        }
     }
 }
