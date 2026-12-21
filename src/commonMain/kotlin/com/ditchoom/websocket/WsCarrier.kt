@@ -10,7 +10,7 @@ import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.buffer.writeText
-import com.ditchoom.http.RequestContent
+import com.ditchoom.http.MessageContent
 import com.ditchoom.http.ResponseEvents
 import com.ditchoom.http.h1.H1Client
 import com.ditchoom.http.h1.H1Settings
@@ -201,7 +201,7 @@ internal class WsCarrier(
         if (phase == P_START) {
             phase = P_HANDSHAKE
             handshakeAt = deadline(now.raw, request.handshakeWithin)
-            val begun = h1.upgrade(context(headMemory) { upgradeHead(request, key) }, RequestContent.None, events, framer)
+            val begun = h1.upgrade(context(headMemory) { upgradeHead(request, key) }, MessageContent.None, events, framer)
             if (begun != com.ditchoom.http.h1.Begun.Started) return abort(End.Lost(LossKind.Other))
         }
         val next = h1.onFlush(out, now)
