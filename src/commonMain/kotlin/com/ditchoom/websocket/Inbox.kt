@@ -6,6 +6,7 @@ import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.Utf8
+import com.ditchoom.buffer.Utf8Checked
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.buffer.pool.byteSegmentsOf
@@ -405,12 +406,17 @@ internal class Inbox(
 
         override fun text(): String {
             val view = bytes.slice()
-            // A text message is one decode: its bytes were checked (or the application waived the check), so the lenient decode has
-            // nothing to reject and no second validation. A binary message keeps the strict read.
-            return if (kind == WsKind.Text) view.readText(view.remaining(), Utf8.Lenient) else view.readText(view.remaining(), Utf8.Strict)
+            // A text message is one decode: the carrier checked its bytes as they arrived, so the decode neither validates nor looks for a
+            // substitute. Under a tolerated check nothing was inspected and the lenient read repairs what it finds. A binary message keeps
+            // the strict read.
+            return when {
+                kind != WsKind.Text -> view.readText(view.remaining(), Utf8.Strict)
+                check === WsTextCheck.Checked -> view.readText(Utf8Checked.attest(view.remaining()))
+                else -> view.readText(view.remaining(), Utf8.Lenient)
+            }
         }
 
         override fun utf8(): WsTextBytes =
-            if (kind == WsKind.Text && check === WsTextCheck.Checked) WsTextBytes.Checked(Utf8Bytes(bytes)) else WsTextBytes.Unchecked
+            if (kind == WsKind.Text && check === WsTextCheck.Checked) WsTextBytes.Checked(Utf8Bytes(bytes, Utf8Checked.attest(bytes.remaining()))) else WsTextBytes.Unchecked
     }
 }

@@ -3,7 +3,8 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.ReadBuffer
-import com.ditchoom.buffer.Utf8
+import com.ditchoom.buffer.Utf8Checked
+import com.ditchoom.buffer.Utf8Checker
 import com.ditchoom.buffer.Utf8Progress
 import com.ditchoom.buffer.Utf8Window
 import com.ditchoom.buffer.readText
@@ -27,12 +28,14 @@ import com.ditchoom.outcome.Rejected
 public class Utf8Bytes internal constructor(
     /** The bytes, position to limit: a view that moves nothing of the source. */
     public val bytes: ReadBuffer,
+    private val proof: Utf8Checked,
 ) {
     /** The bytes as a String, by one decode. */
     public fun text(): String {
         val view = bytes.slice()
-        // Lenient never rejects, and these bytes are well-formed: the decode substitutes nothing and is the only pass over them.
-        return view.readText(view.remaining(), Utf8.Lenient)
+        // The buffer library's proof says these bytes were checked: the decode neither validates nor looks for a substitute, so it is the
+        // only pass over them.
+        return view.readText(proof)
     }
 
     override fun toString(): String = "Utf8Bytes(${bytes.remaining()} bytes)"
@@ -41,16 +44,18 @@ public class Utf8Bytes internal constructor(
         /** Checks [bytes] (position to limit; nothing moves): [Utf8Made.Checked] when well-formed, or where the first bad sequence starts. */
         public fun check(bytes: ReadBuffer): Utf8Made {
             val length = bytes.remaining()
-            return when (val progress = Utf8Window.validate(bytes, bytes.position(), length)) {
-                is Utf8Progress.Valid ->
-                    if (progress.isBoundary) {
-                        Utf8Made.Checked(Utf8Bytes(bytes))
-                    } else {
-                        Utf8Made.Malformed(length - progress.pendingBytes)
-                    }
-                is Utf8Progress.Malformed -> Utf8Made.Malformed(progress.at)
-            }
+            val checker = Utf8Checker()
+            if (!checker.check(bytes, bytes.position(), length)) return Utf8Made.Malformed(checker.malformedAt)
+            if (!checker.atBoundary) return Utf8Made.Malformed(length - pendingBytesOf(bytes, length))
+            return Utf8Made.Checked(Utf8Bytes(bytes, checker.proof()))
         }
+
+        /** How many bytes open the character the end cuts off, for the offset a cut-off end reports. */
+        private fun pendingBytesOf(
+            bytes: ReadBuffer,
+            length: Int,
+        ): Int =
+            (Utf8Window.validate(bytes, bytes.position(), length) as Utf8Progress.Valid).pendingBytes
     }
 }
 
