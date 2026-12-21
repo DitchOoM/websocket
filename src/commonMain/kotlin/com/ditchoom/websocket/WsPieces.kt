@@ -6,9 +6,9 @@ import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.KiB
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.Utf8
 import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.bytes
-import com.ditchoom.buffer.Utf8
 import com.ditchoom.buffer.readText
 import com.ditchoom.outcome.End
 

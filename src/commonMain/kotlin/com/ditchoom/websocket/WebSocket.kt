@@ -2,10 +2,10 @@ package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteCount
-import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.KiB
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.outcome.CodeDecoder
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Failure

@@ -65,12 +65,17 @@ class WsTextTest {
     @Test
     fun aTextMessageSplitAtEveryByteIsTheSameTextWhole() =
         runTest(UnconfinedTestDispatcher()) {
-            val cases = characters.flatMap { c -> (1 until "a$c" .encodeToByteArray().size + 1).map { c to it } }
+            val cases = characters.flatMap { c -> (1 until "a$c".encodeToByteArray().size + 1).map { c to it } }
             val got = mutableListOf<String>()
             val checked = mutableListOf<WsTextBytes>()
             connected(
                 body = { ws ->
-                    repeat(cases.size) { ws.read { m -> got += m.text(); checked += m.utf8() } }
+                    repeat(cases.size) {
+                        ws.read { m ->
+                            got += m.text()
+                            checked += m.utf8()
+                        }
+                    }
                 },
                 drive = { h ->
                     for ((c, cut) in cases) {
@@ -96,7 +101,10 @@ class WsTextTest {
                         ws.receive(MessageLimit.Default) {
                             val all = mutableListOf<Byte>()
                             assurances += textCheck
-                            readEach { for (i in 0 until remaining) all += this[i]; skip() }
+                            readEach {
+                                for (i in 0 until remaining) all += this[i]
+                                skip()
+                            }
                             joined += all
                         }
                     }
@@ -351,7 +359,12 @@ class WsTextTest {
                 sendsAtOnce = true,
                 body = { ws ->
                     raw = ws.send(hex(0x61, 0xC3, 0x28).buffer(), WsKind.Text)
-                    writer = ws.sendText(8.bytes) { it.writeByte(0x61); it.writeByte(0xE2.toByte()); it.writeByte(0x82.toByte()) }
+                    writer =
+                        ws.sendText(8.bytes) {
+                            it.writeByte(0x61)
+                            it.writeByte(0xE2.toByte())
+                            it.writeByte(0x82.toByte())
+                        }
                     ws.read { }
                 },
                 drive = { h ->
@@ -361,6 +374,14 @@ class WsTextTest {
                 },
             )
             assertEquals(1, assertIs<WsTextRefused.Malformed>(raw?.fold({ null }, { it })).at)
-            assertEquals(1, assertIs<WsTextRefused.Malformed>(writer?.fold({ null }, { it })).at, "a character cut off by the end starts at its lead byte")
+            assertEquals(
+                1,
+                assertIs<WsTextRefused.Malformed>(
+                    writer?.fold({
+                        null
+                    }, { it }),
+                ).at,
+                "a character cut off by the end starts at its lead byte",
+            )
         }
 }

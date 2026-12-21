@@ -42,7 +42,12 @@ public class Utf8Bytes internal constructor(
         public fun check(bytes: ReadBuffer): Utf8Made {
             val length = bytes.remaining()
             return when (val progress = Utf8Window.validate(bytes, bytes.position(), length)) {
-                is Utf8Progress.Valid -> if (progress.isBoundary) Utf8Made.Checked(Utf8Bytes(bytes)) else Utf8Made.Malformed(length - progress.pendingBytes)
+                is Utf8Progress.Valid ->
+                    if (progress.isBoundary) {
+                        Utf8Made.Checked(Utf8Bytes(bytes))
+                    } else {
+                        Utf8Made.Malformed(length - progress.pendingBytes)
+                    }
                 is Utf8Progress.Malformed -> Utf8Made.Malformed(progress.at)
             }
         }

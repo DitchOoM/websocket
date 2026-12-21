@@ -5,6 +5,7 @@ package com.ditchoom.websocket
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteCount
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.Utf8
 import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.pool.ByteSegments
@@ -12,7 +13,6 @@ import com.ditchoom.buffer.pool.RunRelease
 import com.ditchoom.buffer.pool.byteSegmentsOf
 import com.ditchoom.buffer.pool.byteSegmentsOfRun
 import com.ditchoom.buffer.pool.handleOf
-import com.ditchoom.buffer.Utf8
 import com.ditchoom.buffer.readText
 import com.ditchoom.buffer.writeText
 import com.ditchoom.outcome.Busy
