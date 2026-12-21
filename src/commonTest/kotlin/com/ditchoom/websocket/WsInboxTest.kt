@@ -1,6 +1,8 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.Utf8Check
+import com.ditchoom.buffer.Utf8Checked
 import com.ditchoom.buffer.managed
 import com.ditchoom.io.message.Boundary
 import com.ditchoom.outcome.End
@@ -14,6 +16,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -138,5 +141,39 @@ class WsInboxTest {
             }
             repeat(4) { assertTrue(inbox.offer(WsKind.Binary, Long.MIN_VALUE, Boundary.End, LaneWake { })) }
             assertFalse(inbox.offer(WsKind.Binary, Long.MIN_VALUE, Boundary.End, LaneWake { }))
+        }
+
+    /** A proof that covers [n] bytes, as the buffer library makes one: by checking [n] well-formed bytes. */
+    private fun proofFor(n: Int): Utf8Checked {
+        val bytes = BufferFactory.managed().allocate(n)
+        repeat(n) { bytes.writeByte(0x61) }
+        bytes.resetForRead()
+        return (Utf8Checked.of(bytes, 0, n) as Utf8Check.Valid).proof
+    }
+
+    @Test
+    fun aProofForOtherBytesIsNotAcceptedForATextMessage() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = inboxOf(4)
+            // The message is empty; the proof covers 3 bytes, as if it had been made for some other message.
+            inbox.offer(WsKind.Text, Long.MIN_VALUE, Boundary.End, LaneWake { }, proofFor(3))
+            assertFailsWith<IllegalStateException> { inbox.receive { it.text() } }
+        }
+
+    @Test
+    fun aProofForOtherBytesIsNotAcceptedForCheckedUtf8Bytes() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = inboxOf(4)
+            inbox.offer(WsKind.Text, Long.MIN_VALUE, Boundary.End, LaneWake { }, proofFor(3))
+            assertFailsWith<IllegalStateException> { inbox.receive { it.utf8() } }
+        }
+
+    @Test
+    fun aTextMessageOfferedWithNoProofIsNotDecodedAsChecked() =
+        runTest(UnconfinedTestDispatcher()) {
+            val inbox = inboxOf(4)
+            // An empty message with the empty proof is the one case that does cover exactly its bytes.
+            inbox.offer(WsKind.Text, Long.MIN_VALUE, Boundary.End, LaneWake { })
+            assertEquals("", inbox.receive { it.text() }.fold({ it }, { null }))
         }
 }
