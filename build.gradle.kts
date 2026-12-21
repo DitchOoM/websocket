@@ -537,7 +537,8 @@ val autobahnContainer = tasks.register<AutobahnDockerTask>("startAutobahnDockerC
  */
 val adbReverseForAndroidTests =
     tasks.register("adbReverseForAndroidTests") {
-        description = "adb reverse device :9001 -> the fuzzingserver's host port, and :8081, so the emulator can reach the host's Autobahn + echo servers."
+        description =
+            "adb reverse device :9001 -> the fuzzingserver's host port, and :8081, so the emulator reaches the host's servers."
         group = "verification"
         doLast {
             // Find adb via ANDROID_SDK_ROOT/platform-tools, then ANDROID_HOME, then PATH.

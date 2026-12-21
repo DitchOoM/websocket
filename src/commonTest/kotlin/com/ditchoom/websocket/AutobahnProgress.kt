@@ -15,12 +15,12 @@ import kotlin.time.Duration.Companion.seconds
  * How long an Autobahn run may go without ANY progress (a case connecting, an echoed message, a
  * case finishing) before it is declared stalled.
  *
- * The slowest single gap between two progress events observed in the local JVM and Node runs
- * (see the AUTOBAHN_TIMING lines and the commit message) is a few seconds: the 1s-delayed
- * fragments of cases 6.4.x, and the CPython chopped-send cases 9.x, whose synchronous chop loop
- * blocks the fuzzingserver reactor. The Kotlin/Native compression cases are ~10x slower than
- * JVM, so the limit is set at 120 s: more than an order of magnitude above the slowest observed
- * gap, yet still two orders below the workflow's outer `timeout-minutes`.
+ * Measured in full local JVM and Node runs against the Python 2.7 fuzzingserver (517 cases each,
+ * both at once): the slowest whole case (1000 compressed messages) took 12.5 s, and the wait for
+ * the server's close after the last echo took at most 6 ms. Progress is also reported per echoed
+ * message, so the longest silent gap is far below a whole case. The Kotlin/Native compression
+ * cases are ~10x slower than JVM, so the limit is 120 s: roughly 10x the slowest whole case ever
+ * seen, still two orders below the workflow's outer `timeout-minutes`.
  */
 internal val autobahnIdleLimit: Duration = 120.seconds
 
