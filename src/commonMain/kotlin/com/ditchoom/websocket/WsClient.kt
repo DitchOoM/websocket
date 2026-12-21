@@ -321,6 +321,10 @@ internal class SendOp(
 
     override fun run(now: Nanos) = client.owe(this)
 
+    override fun save(into: CallBuilder) {
+        val _ = into.kind("send").number(kind.opcode.toLong()).content(body)
+    }
+
     override fun settled(outcome: OpResult) {
         waiter?.resume(Outcome.Ok)
     }
@@ -337,6 +341,10 @@ private class CloseOp(
     private val reason: CloseReason,
 ) : Op() {
     override fun run(now: Nanos) = client.oweClose(code, reason)
+
+    override fun save(into: CallBuilder) {
+        val _ = into.kind("close").number(code.raw.toLong()).text(reason.text)
+    }
 
     override fun settled(outcome: OpResult) = Unit
 
