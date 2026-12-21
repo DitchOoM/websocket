@@ -5,13 +5,13 @@ import kotlin.test.Test
 class AutobahnCase1PayloadTests {
     @Test
     fun category1_text() =
-        runTestNoTimeSkipping {
+        runAutobahnTest {
             for (case in 1..8) echoMessageAndClose(case)
         }
 
     @Test
     fun category1_binary() =
-        runTestNoTimeSkipping {
+        runAutobahnTest {
             for (case in 9..16) echoBinaryMessageAndClose(case)
         }
 }

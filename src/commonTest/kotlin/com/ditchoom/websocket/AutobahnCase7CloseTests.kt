@@ -5,7 +5,7 @@ import kotlin.test.Test
 class AutobahnCase7CloseTests {
     @Test
     fun category7() =
-        runTestNoTimeSkipping {
+        runAutobahnTest {
             // 7.1.1: Echo message then close
             echoMessageAndClose(210)
             // 7.1.2-7.1.6: Server-driven close scenarios

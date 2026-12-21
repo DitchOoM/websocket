@@ -5,7 +5,7 @@ import kotlin.test.Test
 class AutobahnCase3Utf8Tests {
     @Test
     fun category3() =
-        runTestNoTimeSkipping {
+        runAutobahnTest {
             for (case in 28..34) prepareConnection(case)
         }
 }

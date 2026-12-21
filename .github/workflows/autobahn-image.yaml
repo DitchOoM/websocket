@@ -67,10 +67,12 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           docker buildx build --load -t ats-smoke .docker/autobahn
-          docker run -d --rm --name ats-smoke -p 9001:9001 \
+          docker run -d --rm --name ats-smoke -p 9001 \
             -v "$PWD/.docker/config:/config" -v "$PWD/.docker/reports:/reports" ats-smoke
+          # The runtime picks the free host port; read it back instead of assuming 9001.
+          port=$(docker port ats-smoke 9001/tcp | head -n1 | sed 's/.*://')
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' http://localhost:9001 || true)
+            code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://localhost:$port" || true)
             if [ "$code" = "400" ] || [ "$code" = "200" ]; then echo "ready (HTTP $code)"; exit 0; fi
             sleep 1
           done

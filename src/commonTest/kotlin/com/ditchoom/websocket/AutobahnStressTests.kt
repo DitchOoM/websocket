@@ -42,7 +42,7 @@ abstract class AbstractAutobahnStressTests {
      */
     @Test
     fun manyTextMessagesCompressed() =
-        runHeavyCompressionTest {
+        runAutobahnTest {
             for (case in 289..294) {
                 echoMessageAndClose(
                     case = case,
@@ -60,7 +60,7 @@ abstract class AbstractAutobahnStressTests {
      */
     @Test
     fun manyBinaryMessagesCompressed() =
-        runHeavyCompressionTest {
+        runAutobahnTest {
             for (case in 295..300) {
                 echoBinaryMessageAndClose(
                     case = case,
@@ -79,7 +79,7 @@ abstract class AbstractAutobahnStressTests {
      */
     @Test
     fun largeTextChopped() =
-        runHeavyCompressionTest {
+        runAutobahnTest {
             for (case in 277..282) {
                 echoMessageAndClose(
                     case = case,

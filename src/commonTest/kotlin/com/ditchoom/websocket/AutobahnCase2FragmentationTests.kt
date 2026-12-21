@@ -12,7 +12,7 @@ import kotlin.test.Test
 class AutobahnCase2FragmentationTests {
     @Test
     fun category2() =
-        runTestNoTimeSkipping {
+        runAutobahnTest {
             for (case in 17..27) prepareConnection(case)
         }
 }

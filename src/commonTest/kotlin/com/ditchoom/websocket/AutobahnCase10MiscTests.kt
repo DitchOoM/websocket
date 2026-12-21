@@ -5,7 +5,7 @@ import kotlin.test.Test
 class AutobahnCase10MiscTests {
     @Test
     fun category10() =
-        runTestNoTimeSkipping {
+        runAutobahnTest {
             echoMessageAndClose(301)
         }
 }

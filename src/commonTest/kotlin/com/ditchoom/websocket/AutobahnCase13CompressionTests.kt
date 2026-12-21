@@ -29,7 +29,7 @@ class AutobahnCase13CompressionTests {
     private fun echoBatch(
         caseRange: IntRange,
         opts: CompressionOptions = CompressionOptions(),
-    ) = runHeavyCompressionTest {
+    ) = runAutobahnTest {
         for (case in caseRange) {
             echoMessageAndClose(case, 1000, requestCompression = true, compressionOptions = opts)
         }

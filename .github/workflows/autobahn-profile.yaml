@@ -384,7 +384,7 @@ jobs:
       - name: Profile server while client drives load
         run: |
           set -o pipefail
-          PID=$(docker inspect -f '{{.State.Pid}}' fuzzingserver)
+          PID=$(docker inspect -f '{{.State.Pid}}' "$AUTOBAHN_CONTAINER")
           echo "wstest host PID = $PID"
           # Sample for the whole run: start py-spy in the background against the container's PID 1
           # (the python2.7 wstest), then generate load with the native client.

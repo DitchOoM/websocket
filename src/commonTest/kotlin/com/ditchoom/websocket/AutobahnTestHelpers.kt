@@ -2,6 +2,7 @@ package com.ditchoom.websocket
 
 import agentName
 import autobahnHost
+import autobahnPort
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.ReadBuffer
@@ -18,12 +19,8 @@ import com.ditchoom.socket.TransportConfig
 import com.ditchoom.socket.transport.TcpTransport
 import com.ditchoom.websocket.codecs.BinaryPassThroughCodec
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
@@ -92,28 +89,21 @@ internal suspend fun CoroutineScope.prepareConnection(
     val connectionOptions =
         WebSocketConnectionOptions(
             name = autobahnHost(),
-            port = 9001,
+            port = autobahnPort(),
             websocketEndpoint = "/runCase?case=$case&agent=${agentName()}$agentSuffix",
             requestCompression = requestCompression,
             bufferFactory = bufferFactory,
         )
     val websocket = connectForTest(connectionOptions)
+    reportProgress()
 
     if (awaitClose) {
-        // Wait for the receive flow to complete (server closes the connection)
-        val completed =
-            withTimeoutOrNull(10.seconds) {
-                websocket.receive().collect { /* drain */ }
-            }
-        if (completed == null) {
-            // Server didn't close in time, close from client side
-            try {
-                websocket.close()
-            } catch (_: Exception) {
-                // Ignore close errors
-            }
-        }
+        // Wait for the server to close (every case ends that way). No wall-clock cap here: a
+        // server that never closes is caught by the no-progress watchdog (runAutobahnTest), and a
+        // slow-but-working one (CPython chopped-send cases) is allowed to finish.
+        websocket.receive().collect { reportProgress() }
     }
+    reportProgress()
 
     return websocket
 }
@@ -129,7 +119,7 @@ internal suspend fun CoroutineScope.echoMessageAndClose(
     val connectionOptions =
         WebSocketConnectionOptions(
             name = autobahnHost(),
-            port = 9001,
+            port = autobahnPort(),
             websocketEndpoint = "/runCase?case=$case&agent=${agentName()}$agentSuffix",
             requestCompression = requestCompression,
             compressionOptions = compressionOptions,
@@ -137,6 +127,7 @@ internal suspend fun CoroutineScope.echoMessageAndClose(
         )
     val mark = TimeSource.Monotonic.markNow()
     val ws = connectForTest(connectionOptions)
+    reportProgress()
     val connectTime = mark.elapsedNow()
     var echoTime = kotlin.time.Duration.ZERO
     // Echo the expected messages, then KEEP COLLECTING until the server closes (the
@@ -152,11 +143,11 @@ internal suspend fun CoroutineScope.echoMessageAndClose(
     // itself must stay unbounded — the 12.x/13.x torture cases echo ~1000 compressed
     // messages and legitimately exceed any fixed cap on slow CI runners (a whole-loop
     // 15s cap truncated them at ~930/1000 and failed the cases on ubuntu runners).
-    var closeWait: Job? = null
     try {
         var msgIdx = 0
         val perMsgMark = TimeSource.Monotonic.markNow()
         ws.receive().collect {
+            reportProgress()
             if (it is WebSocketMessage.Text && msgIdx < count) {
                 val recvTime = perMsgMark.elapsedNow()
                 ws.send(WebSocketMessage.Text(it.payload))
@@ -169,15 +160,12 @@ internal suspend fun CoroutineScope.echoMessageAndClose(
                 msgIdx++
                 if (msgIdx == count) {
                     echoTime = mark.elapsedNow() - connectTime
-                    closeWait = armCloseWaitWatchdog(ws)
                 }
             }
         }
     } catch (_: Exception) {
         // Server may close the connection as part of the test case behavior.
         // Autobahn correctness is validated by validateAutobahnResults.
-    } finally {
-        closeWait?.cancel()
     }
     if (echoTime == kotlin.time.Duration.ZERO) echoTime = mark.elapsedNow() - connectTime
     try {
@@ -185,6 +173,7 @@ internal suspend fun CoroutineScope.echoMessageAndClose(
     } catch (_: Exception) {
         // Already closed
     }
+    reportProgress()
     val totalTime = mark.elapsedNow()
     val closeTime = totalTime - connectTime - echoTime
     val avgMsg = if (count > 0) echoTime / count else echoTime
@@ -204,7 +193,7 @@ internal suspend fun CoroutineScope.echoBinaryMessageAndClose(
     val connectionOptions =
         WebSocketConnectionOptions(
             name = autobahnHost(),
-            port = 9001,
+            port = autobahnPort(),
             websocketEndpoint = "/runCase?case=$case&agent=${agentName()}$agentSuffix",
             requestCompression = requestCompression,
             compressionOptions = compressionOptions,
@@ -213,15 +202,16 @@ internal suspend fun CoroutineScope.echoBinaryMessageAndClose(
     val mark = TimeSource.Monotonic.markNow()
     // Binary echo needs access to raw bytes; BinaryPassThroughCodec surfaces them as ReadBuffer.
     val ws = connectForTest(connectionOptions, BinaryPassThroughCodec)
+    reportProgress()
     val connectTime = mark.elapsedNow()
     var echoTime = kotlin.time.Duration.ZERO
     // See echoMessageAndClose: echo (unbounded — torture cases legitimately run long on
     // slow runners), then wait for the SERVER to close, with the grace watchdog arming
     // only after the last echo.
-    var closeWait: Job? = null
     try {
         var msgIdx = 0
         ws.receive().collect {
+            reportProgress()
             if (it is WebSocketMessage.Binary<*> && msgIdx < count) {
                 @Suppress("UNCHECKED_CAST")
                 val m = it as WebSocketMessage.Binary<ReadBuffer>
@@ -237,14 +227,11 @@ internal suspend fun CoroutineScope.echoBinaryMessageAndClose(
                 msgIdx++
                 if (msgIdx == count) {
                     echoTime = mark.elapsedNow() - connectTime
-                    closeWait = armCloseWaitWatchdog(ws)
                 }
             }
         }
     } catch (_: Exception) {
         // Server may close the connection as part of the test case behavior.
-    } finally {
-        closeWait?.cancel()
     }
     if (echoTime == kotlin.time.Duration.ZERO) echoTime = mark.elapsedNow() - connectTime
     try {
@@ -252,6 +239,7 @@ internal suspend fun CoroutineScope.echoBinaryMessageAndClose(
     } catch (_: Exception) {
         // Already closed
     }
+    reportProgress()
     val totalTime = mark.elapsedNow()
     val closeTime = totalTime - connectTime - echoTime
     val avgMsg = if (count > 0) echoTime / count else echoTime
@@ -269,58 +257,34 @@ internal suspend fun CoroutineScope.echoMessageWhenFoundText(
     val connectionOptions =
         WebSocketConnectionOptions(
             name = autobahnHost(),
-            port = 9001,
+            port = autobahnPort(),
             websocketEndpoint = "/runCase?case=$case&agent=${agentName()}$agentSuffix",
             requestCompression = requestCompression,
             bufferFactory = bufferFactory,
         )
     val ws = connectForTest(connectionOptions)
+    reportProgress()
     // See echoMessageAndClose: echo, then wait for the SERVER to close so slow
     // servers still receive the echo before the connection goes away.
-    var closeWait: Job? = null
     try {
         var echoed = false
         ws.receive().collect {
+            reportProgress()
             if (it is WebSocketMessage.Text && !echoed) {
                 ws.send(WebSocketMessage.Text(it.payload))
                 echoed = true
-                closeWait = armCloseWaitWatchdog(ws)
             }
         }
     } catch (_: Exception) {
         // Server may close the connection as part of the test case behavior.
-    } finally {
-        closeWait?.cancel()
     }
     try {
         ws.close()
     } catch (_: Exception) {
         // Already closed
     }
+    reportProgress()
 }
-
-/**
- * Grace period after the last echo for the server to finish reading it and initiate the
- * closing handshake. Bounds only the post-echo close wait — never the echo phase — so a
- * server that never closes can't stall a test, while slow servers (CPython chopped-send
- * cases block the reactor for seconds) still receive everything before teardown.
- */
-private val SERVER_CLOSE_GRACE = 15.seconds
-
-/**
- * Arms a watchdog that client-closes [ws] if the server hasn't closed within
- * [SERVER_CLOSE_GRACE]. Closing completes the receive flow, ending the caller's collect.
- * Cancel it once the flow completes normally.
- */
-private fun <B> CoroutineScope.armCloseWaitWatchdog(ws: Connection<WebSocketMessage<B>>): Job =
-    launch {
-        kotlinx.coroutines.delay(SERVER_CLOSE_GRACE)
-        try {
-            ws.close()
-        } catch (_: Exception) {
-            // Already closed
-        }
-    }
 
 internal suspend fun <B> closeConnection(websocket: Connection<WebSocketMessage<B>>) {
     kotlinx.coroutines.delay(100)
