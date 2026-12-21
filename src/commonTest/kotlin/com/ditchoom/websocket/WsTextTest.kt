@@ -29,6 +29,7 @@ class WsTextTest {
 
     private suspend fun TestScope.connected(
         request: WsRequest = this@WsTextTest.request,
+        sendsAtOnce: Boolean = false,
         body: suspend (WebSocket) -> Unit,
         drive: suspend (MachineHarness) -> Unit,
     ) {
@@ -37,7 +38,8 @@ class WsTextTest {
         val h = transport.open()
         h.feed(switching(h.written(), ""))
         h.room(1 shl 20)
-        h.discardOutput()
+        // A body that sends at once has its frames written by now, which the test reads.
+        if (!sendsAtOnce) h.discardOutput()
         try {
             drive(h)
             if (!run.isCompleted) {
@@ -297,6 +299,7 @@ class WsTextTest {
             val text = "h\u00E9llo \u20AC \uD83D\uDE00 world"
             val outcomes = mutableListOf<Outcome<Unit>>()
             connected(
+                sendsAtOnce = true,
                 body = { ws ->
                     outcomes += ws.send(text)
                     outcomes += ws.sendText(text.length.times(3).bytes) { it.writeText(text, Utf8.Strict) }
@@ -324,6 +327,7 @@ class WsTextTest {
             assertEquals(text, checked.text())
             var outcome: Outcome<Unit>? = null
             connected(
+                sendsAtOnce = true,
                 body = { ws ->
                     outcome = ws.send(checked)
                     ws.read { }
@@ -344,6 +348,7 @@ class WsTextTest {
             var raw: Outcome<Unit>? = null
             var writer: Outcome<Unit>? = null
             connected(
+                sendsAtOnce = true,
                 body = { ws ->
                     raw = ws.send(hex(0x61, 0xC3, 0x28).buffer(), WsKind.Text)
                     writer = ws.sendText(8.bytes) { it.writeByte(0x61); it.writeByte(0xE2.toByte()); it.writeByte(0x82.toByte()) }
