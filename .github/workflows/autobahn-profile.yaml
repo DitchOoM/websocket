@@ -36,6 +36,12 @@ on:
 
 # The in-repo Alpine/CPython testsuite image (.docker/autobahn). Built per-job. CPython (not the
 # historical crossbario PyPy image) is what makes the server leg's py-spy able to read frames.
+# Least privilege. The repository default for GITHUB_TOKEN is read/write, so a workflow with no
+# `permissions:` hands every job (and every unpinned action and Gradle plugin it runs) a write token.
+# Nothing here pushes, tags, comments or publishes.
+permissions:
+  contents: read
+
 env:
   AUTOBAHN_IMAGE: autobahn-testsuite:local
 
