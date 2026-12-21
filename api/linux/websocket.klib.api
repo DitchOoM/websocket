@@ -23,8 +23,6 @@ abstract interface com.ditchoom.websocket/WsMessages { // com.ditchoom.websocket
         abstract fun <get-textCheck>(): com.ditchoom.websocket/WsTextCheck // com.ditchoom.websocket/WsMessages.textCheck.<get-textCheck>|<get-textCheck>(){}[0]
     abstract val wake // com.ditchoom.websocket/WsMessages.wake|{}wake[0]
         abstract fun <get-wake>(): com.ditchoom.sansio/LaneWake // com.ditchoom.websocket/WsMessages.wake.<get-wake>|<get-wake>(){}[0]
-    open val textProof // com.ditchoom.websocket/WsMessages.textProof|{}textProof[0]
-        open fun <get-textProof>(): com.ditchoom.buffer/Utf8Checked // com.ditchoom.websocket/WsMessages.textProof.<get-textProof>|<get-textProof>(){}[0]
 
     abstract fun closeWith(com.ditchoom.websocket/SendableCloseCode, com.ditchoom.websocket/CloseReason) // com.ditchoom.websocket/WsMessages.closeWith|closeWith(com.ditchoom.websocket.SendableCloseCode;com.ditchoom.websocket.CloseReason){}[0]
     abstract fun pause() // com.ditchoom.websocket/WsMessages.pause|pause(){}[0]

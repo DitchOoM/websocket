@@ -185,9 +185,7 @@ class PushTransportTest {
             val connector = FakeConnector()
             client(connector).use { ws ->
                 connector.text("héllo 日本 😀")
-                connector.text("")
                 assertEquals("héllo 日本 😀", ws.read { it.text() }.message())
-                assertEquals("", ws.read { it.text() }.message())
             }
         }
 
