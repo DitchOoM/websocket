@@ -8,7 +8,8 @@ import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.bytes
-import com.ditchoom.buffer.readString
+import com.ditchoom.buffer.Utf8
+import com.ditchoom.buffer.readText
 import com.ditchoom.outcome.End
 
 /*
@@ -135,7 +136,7 @@ public class WsPiece internal constructor() {
     public fun readLong(): Long = use { it.readLong() }
 
     /** The next [length] bytes as UTF-8 text. A text message's piece may end inside a character: decode a whole message, or `copy()` and join. */
-    public fun readString(length: Int = remaining): String = use { it.readString(length) }
+    public fun readString(length: Int = remaining): String = use { it.readText(length, Utf8.Strict) }
 
     /** Copies as many bytes as [into] has room for, moving both; answers how many. */
     public fun readInto(into: WriteBuffer): Int =

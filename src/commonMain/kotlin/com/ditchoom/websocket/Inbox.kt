@@ -9,7 +9,6 @@ import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.buffer.pool.byteSegmentsOf
 import com.ditchoom.buffer.Utf8
-import com.ditchoom.buffer.readString
 import com.ditchoom.buffer.readText
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Limit
@@ -405,7 +404,7 @@ internal class Inbox(
             val view = bytes.slice()
             // A text message is one decode: its bytes were checked (or the application waived the check), so the lenient decode has
             // nothing to reject and no second validation. A binary message keeps the strict read.
-            return if (kind == WsKind.Text) view.readText(view.remaining(), Utf8.Lenient) else view.readString(view.remaining())
+            return if (kind == WsKind.Text) view.readText(view.remaining(), Utf8.Lenient) else view.readText(view.remaining(), Utf8.Strict)
         }
 
         override fun utf8(): WsTextBytes =

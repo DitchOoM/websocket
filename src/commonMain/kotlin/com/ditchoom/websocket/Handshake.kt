@@ -6,7 +6,8 @@ import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.bytes
-import com.ditchoom.buffer.writeString
+import com.ditchoom.buffer.Utf8
+import com.ditchoom.buffer.writeText
 import com.ditchoom.http.FieldList
 import com.ditchoom.http.FieldNames
 import com.ditchoom.http.HttpVersion
@@ -39,7 +40,7 @@ internal fun acceptFor(key: String): String {
     val input = memory.allocate(text.length.bytes)
     val digest = memory.allocate(Sha1.DIGEST_SIZE.bytes)
     try {
-        input.writeString(text)
+        input.writeText(text, Utf8.Lenient)
         input.resetForRead()
         digest.writeSha1Of(input)
         digest.resetForRead()

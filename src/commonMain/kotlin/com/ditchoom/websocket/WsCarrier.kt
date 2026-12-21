@@ -7,7 +7,8 @@ import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.pool.ByteSegments
-import com.ditchoom.buffer.writeString
+import com.ditchoom.buffer.Utf8
+import com.ditchoom.buffer.writeText
 import com.ditchoom.http.RequestContent
 import com.ditchoom.http.ResponseEvents
 import com.ditchoom.http.h1.H1Client
@@ -166,7 +167,7 @@ internal class WsCarrier(
         closeCode = code.raw
         closeBody.resetForWrite()
         closeBody.writeShort(code.raw.toShort())
-        closeBody.writeString(reason.text)
+        closeBody.writeText(reason.text, Utf8.Lenient)
         closeBodyLength = closeBody.position()
     }
 

@@ -4,8 +4,9 @@ import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.JsBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.bytes
-import com.ditchoom.buffer.readString
-import com.ditchoom.buffer.writeString
+import com.ditchoom.buffer.Utf8
+import com.ditchoom.buffer.readText
+import com.ditchoom.buffer.writeText
 import com.ditchoom.outcome.CodeDecoder
 import com.ditchoom.sansio.Limits
 import com.ditchoom.sansio.Transport
@@ -112,7 +113,7 @@ private class JsConnector(
 
     private fun utf8Of(text: String): ReadBuffer {
         val buffer = memory.allocate((text.length * 3).bytes)
-        buffer.writeString(text)
+        buffer.writeText(text, Utf8.Lenient)
         buffer.resetForRead()
         return buffer
     }
@@ -134,7 +135,7 @@ private class JsLink(
     ) {
         val n = bytes.remaining()
         if (kind == WsKind.Text) {
-            ws.send(bytes.readString(n))
+            ws.send(bytes.readText(n, Utf8.Strict))
         } else {
             ws.send(bytesOf(bytes, n))
         }

@@ -12,8 +12,9 @@ import com.ditchoom.buffer.pool.RunRelease
 import com.ditchoom.buffer.pool.byteSegmentsOf
 import com.ditchoom.buffer.pool.byteSegmentsOfRun
 import com.ditchoom.buffer.pool.handleOf
-import com.ditchoom.buffer.readString
-import com.ditchoom.buffer.writeString
+import com.ditchoom.buffer.Utf8
+import com.ditchoom.buffer.readText
+import com.ditchoom.buffer.writeText
 import com.ditchoom.outcome.Busy
 import com.ditchoom.outcome.BusyKind
 import com.ditchoom.outcome.End
@@ -116,7 +117,7 @@ internal class WsClient(
 
     suspend fun send(text: String): Outcome<Unit> {
         val body = link.memory.allocate((text.length * 3).bytes)
-        body.writeString(text)
+        body.writeText(text, Utf8.Lenient)
         body.resetForRead()
         // Lent to the lane until the send settles; given back once it has (a cancelled send leaves it to the memory's owner).
         val outcome = submit(SendOp(this, WsKind.Text, body))
