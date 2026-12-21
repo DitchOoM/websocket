@@ -35,7 +35,9 @@ cat > "$REPORTS/fuzzingserver.json" <<JSON
 }
 JSON
 
-nohup "$WSTEST" -m fuzzingserver -s "$REPORTS/fuzzingserver.json" > "$REPORTS/fuzzingserver.log" 2>&1 &
+# wstest takes the web port from its command line (the spec file's "webport" is ignored), and its
+# default 8080 would collide between two instances.
+nohup "$WSTEST" -m fuzzingserver -s "$REPORTS/fuzzingserver.json" --webport "$WEBPORT" > "$REPORTS/fuzzingserver.log" 2>&1 &
 PID=$!
 echo "$PID" > "$REPORTS/fuzzingserver.pid"
 
