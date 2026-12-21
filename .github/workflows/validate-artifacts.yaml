@@ -140,6 +140,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           sparse-checkout: .ci
+          persist-credentials: false
 
       - name: Validate POM completeness (Maven Central pre-flight)
         # Fails here — before the irreversible publish job — if any websocket POM is missing the

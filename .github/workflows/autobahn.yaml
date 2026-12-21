@@ -52,6 +52,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
@@ -100,6 +102,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
@@ -150,6 +154,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
@@ -195,6 +201,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
@@ -228,6 +236,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4   # for .docker/config + validation scripts
+        with:
+          persist-credentials: false
       - name: Download test binary
         uses: actions/download-artifact@v4
         with:
@@ -281,6 +291,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Download test binary
         uses: actions/download-artifact@v4
         with:
@@ -333,6 +345,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Locate native testsuite prefix
         run: echo "AUTOBAHN_PY27=$HOME/autobahn-py27" >> "$GITHUB_ENV"
       # The install's C extensions link its bundled OpenSSL by absolute path, so it is cached
@@ -427,6 +441,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
