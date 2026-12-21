@@ -408,7 +408,8 @@ private class PushLane(
                     hold = { input = Input.Held },
                     stop = { _ -> input = Input.Stopped },
                 )
-                if (layer.pauses == PushPause.Reader && unread > 0) input = Input.Paused
+                // An empty message has no unread bytes to show it was refused: a pause during its offer is the refusal.
+                if (layer.pauses == PushPause.Reader && (unread > 0 || msg.total == 0)) input = Input.Paused
                 if (unread == 0 || input != Input.Open) break
             }
             val unread = msg.bytes.remaining()
@@ -417,6 +418,8 @@ private class PushLane(
                     discardAll()
                     return
                 }
+                // The machine paused instead of taking the empty message: it stays first in line, offered again on the resume.
+                unread == 0 && msg.total == 0 && input == Input.Paused -> return
                 unread == 0 -> {
                     pending.removeFirst()
                     held.addAndFetch(-(msg.total - msg.kept).toLong())
@@ -574,6 +577,13 @@ private class PushLane(
                     roomRetryAt = flushedAt.raw + ROOM_POLL_NANOS
                     return Put.Full
                 }
+                if (size == 0 && mark != Mark.None && staging.position() == 0) {
+                    // An empty message (RFC 6455 §5.6) is still one message: nothing staged, nothing to run, yet the platform is sent it.
+                    sendEmpty()
+                    body.close()
+                    cut(mark)
+                    return Put.Taken
+                }
                 if (mark == Mark.None) {
                     if (size > staging.remaining()) return Put.Full
                     body.forEachRun { staging.write(it) }
@@ -604,6 +614,14 @@ private class PushLane(
                 return Put.Taken
             }
         }
+
+    /** Sends a message of no bytes. */
+    private fun sendEmpty() {
+        staging.setLimit(0)
+        staging.position(0)
+        link.send(layer.sendKind, staging)
+        staging.resetForWrite()
+    }
 
     /** Sends what was written since the last message as one message. */
     private fun sendStaged() {

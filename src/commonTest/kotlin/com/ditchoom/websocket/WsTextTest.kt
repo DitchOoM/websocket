@@ -283,6 +283,35 @@ class WsTextTest {
             )
         }
 
+    @Test
+    fun anEmptyTextAndAnEmptyBinaryMessageAreSentAsOneEmptyFrameEach() =
+        runTest(UnconfinedTestDispatcher()) {
+            connected(
+                sendsAtOnce = true,
+                body = { ws ->
+                    ws.send("")
+                    ws.send(ByteArray(0).buffer(), WsKind.Binary)
+                    ws.read { }
+                },
+                drive = { h ->
+                    h.room(1 shl 20)
+                    val frames = parseClientFrames(h.writtenBytes().toBytes()).filter { it.opcode == 1 || it.opcode == 2 }
+                    assertEquals(listOf(1, 2), frames.map { it.opcode })
+                    assertTrue(frames.all { it.fin && it.masked && it.payload.isEmpty() })
+                    h.feed(serverFrame(1, ByteArray(0)).buffer())
+                },
+            )
+        }
+
+    @Test
+    fun emptyMessagesArrivingTogetherAreAllDelivered() =
+        runTest(UnconfinedTestDispatcher()) {
+            delivers(
+                listOf(serverFrame(1, ByteArray(0)), serverFrame(2, ByteArray(0)), serverFrame(1, ByteArray(0)), serverFrame(2, byteArrayOf(3))),
+                listOf(WsKind.Text to emptyList(), WsKind.Binary to emptyList(), WsKind.Text to emptyList(), WsKind.Binary to listOf<Byte>(3)),
+            )
+        }
+
     // ── control frames between fragments ────────────────────────────────────────────────────────────────────────
 
     @Test
