@@ -10,6 +10,12 @@ on:
       - synchronize
       - opened
 
+# Least privilege. The repository default for GITHUB_TOKEN is read/write, so a workflow with no
+# `permissions:` hands every job (and every unpinned action and Gradle plugin it runs) a write token on
+# same-repo pull requests and branch pushes. Nothing here pushes, tags, comments or publishes.
+permissions:
+  contents: read
+
 jobs:
   build-linux:
     uses: ./.github/workflows/build-linux.yaml
@@ -23,25 +29,43 @@ jobs:
     with:
       version: ${{ needs.build-linux.outputs.version }}
 
+  script-tests:
+    name: "Script tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Run .github/scripts/tests/*.test.sh
+        run: |
+          for t in .github/scripts/tests/*.test.sh; do
+            echo "::group::$t"
+            bash "$t"
+            echo "::endgroup::"
+          done
+
   docs:
     name: "Validate Docs Generation"
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: 'zulu'
           java-version: '21'
           cache: gradle
       - name: Cache Konan
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
           restore-keys: konan-${{ runner.os }}-
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '20'
           cache: 'npm'
