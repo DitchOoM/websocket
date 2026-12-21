@@ -25,6 +25,6 @@ repositories {
 dependencies {
     implementation gradleApi()
     implementation("io.ktor:ktor-server-netty:2.3.12")
-    implementation("io.ktor:ktor-server-websockets:2.3.12")
+    implementation("io.ktor:ktor-server-websockets:3.6.3")
     implementation("io.ktor:ktor-server-auto-head-response:2.3.12")
 }
