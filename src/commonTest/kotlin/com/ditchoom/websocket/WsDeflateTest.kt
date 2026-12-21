@@ -65,6 +65,46 @@ class WsDeflateTest {
     }
 
     @Test
+    fun compressedTextIsCheckedAfterInflateAndSplitCharactersAreCarriedAcrossFragments() {
+        val text = "\u65E5\u672C\u8A9E \u00E9 \uD83D\uDE00 ".repeat(50)
+        val z = ServerDeflater().message(text.encodeToByteArray())
+        for (cut in listOf(1, 2, 3, z.size / 3, z.size / 2, z.size - 1)) {
+            val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
+            rig.feed(serverFrame(1, z.copyOf(cut), fin = false, rsv1 = true) + serverFrame(0, z.copyOfRange(cut, z.size)))
+            assertEquals(listOf(text), rig.above.messages.map { it.second }, "cut at $cut")
+        }
+    }
+
+    @Test
+    fun compressedTextThatInflatesToInvalidUtf8Is1007AndDeliversNothing() {
+        val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
+        val bad = "ok ".encodeToByteArray() + byteArrayOf(0xC3.toByte(), 0x28) + "tail".encodeToByteArray()
+        rig.feed(serverFrame(1, ServerDeflater().message(bad), rsv1 = true))
+        assertTrue(rig.above.messages.isEmpty(), "delivered ${rig.above.messages}")
+        assertContentEquals(closePayload(1007), rig.frames().single().payload)
+        rig.h.lose()
+        assertEquals<Any>(WsViolation.InvalidUtf8, rig.above.ends.single())
+    }
+
+    @Test
+    fun compressedTextCutInsideACharacterByTheMessageEndIs1007() {
+        val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
+        rig.feed(serverFrame(1, ServerDeflater().message("a".encodeToByteArray() + byteArrayOf(0xE2.toByte(), 0x82.toByte())), rsv1 = true))
+        assertTrue(rig.above.messages.isEmpty())
+        assertContentEquals(closePayload(1007), rig.frames().single().payload)
+    }
+
+    @Test
+    fun twoCompressedTextMessagesInARowAreEachCheckedFromAFreshState() {
+        // Each message is proved on its own: the checker state of the first must not leak into the second.
+        val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
+        val server = ServerDeflater()
+        rig.feed(serverFrame(1, server.message("ab".encodeToByteArray()), rsv1 = true))
+        rig.feed(serverFrame(1, server.message("\u20AC".encodeToByteArray()), rsv1 = true))
+        assertEquals(listOf("ab", "\u20AC"), rig.above.messages.map { it.second })
+    }
+
+    @Test
     fun sendsAreCompressedAndInflateBack() {
         val rig = Rig(deflating).open("Sec-WebSocket-Extensions: permessage-deflate\r\n")
         val inflater = context(BufferFactory.managed()) { newInflater() }
