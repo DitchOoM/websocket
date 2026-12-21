@@ -1,6 +1,7 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.outcome.End
+import com.ditchoom.sansio.LaneWake
 
 /**
  * What a WebSocket carrier offers the machine it carries, beyond bytes and `Mark.EndOfMessage`: the type of messages.
@@ -9,6 +10,22 @@ import com.ditchoom.outcome.End
 public interface WsMessages {
     /** The type of the inbound message whose bytes are being offered now (valid inside `onBytes`). */
     public val receiving: WsKind
+
+    /**
+     * The link's lane wake. A machine that [pause]d because its reader had not finished with the last piece calls it when the reader
+     * has: the lane then flushes, and the machine [resume]s there. Any thread.
+     */
+    public val wake: LaneWake
+
+    /**
+     * Takes no bytes until [resume]: call it from `onBytes`, having read nothing of what was offered, when a reader still holds the
+     * last piece. The carrier leaves the bytes with the link (or keeps its own) rather than joining them into the message, and
+     * offers them again, whole, after [resume]. A pause is ended only by the machine; `Want.Hold` ends at any flush. Lane only.
+     */
+    public fun pause()
+
+    /** Takes bytes again, and answers `Next.Reoffer` from the flush that calls it. Lane only. */
+    public fun resume()
 
     /** Sends the next outbound message (the one the next write starts) as [kind]. */
     public fun sending(kind: WsKind)

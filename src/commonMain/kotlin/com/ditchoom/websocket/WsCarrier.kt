@@ -57,7 +57,7 @@ internal class WsCarrier(
     private val factory: BufferFactory,
     private val random: Random,
     /** The link's lane wake: a credit for bytes this carrier holds itself is handed back on it. */
-    wake: LaneWake,
+    override val wake: LaneWake,
 ) : Machine,
     Probe,
     WsMessages {
@@ -101,6 +101,10 @@ internal class WsCarrier(
     private val reasonUtf8 = Utf8Check()
     private var pending: Growable? = null
     private var aboveWants = A_MORE
+
+    // What the machine above held back that is not at the link, to offer again once it takes bytes again.
+    private var owed = OFFER_NOTHING
+    private var paused = Pause.No
     private var inbound = IN_OPEN
     private var peerCode = 1005
     private var peerReason: PeerReason = PeerReason.None
@@ -138,6 +142,16 @@ internal class WsCarrier(
     // ── WsMessages ──────────────────────────────────────────────────────────────────────────────────────────────
 
     override val receiving: WsKind get() = curKind
+
+    override fun pause() {
+        paused = Pause.Reader
+        aboveWants = A_HOLD
+    }
+
+    override fun resume() {
+        paused = Pause.No
+        if (aboveWants == A_HOLD) aboveWants = A_MORE
+    }
 
     override fun sending(kind: WsKind) {
         sendKind = kind
@@ -302,7 +316,10 @@ internal class WsCarrier(
             b.position(b.limit())
             return Want.More
         }
-        if (aboveWants == A_HOLD) return Want.Hold
+        if (aboveWants == A_HOLD) {
+            if (mark == Mark.Finished && inbound == IN_OPEN) peerFinishedOutsideClose()
+            return holdAnswer()
+        }
         val want = readFrames(input, b)
         if (mark == Mark.Finished && inbound == IN_OPEN) peerFinishedOutsideClose()
         return want
@@ -317,7 +334,7 @@ internal class WsCarrier(
                 b.position(b.limit())
                 return Want.More
             }
-            if (aboveWants == A_HOLD) return Want.Hold
+            if (aboveWants == A_HOLD) return holdAnswer()
             if (rx == RX_HEADER) {
                 val r = b.remaining()
                 if (r == 0) return Want.More
@@ -411,7 +428,10 @@ internal class WsCarrier(
         }
     }
 
-    private fun aboveAnswer(): Want = if (aboveWants == A_HOLD) Want.Hold else Want.More
+    private fun aboveAnswer(): Want = if (aboveWants == A_HOLD) holdAnswer() else Want.More
+
+    /** What the host is told while the machine above holds: [Want.Hold] for a wait the flush ends; a reader's pause is ended by the machine, so bytes just stay unread. */
+    private fun holdAnswer(): Want = if (paused == Pause.Reader) Want.More else Want.Hold
 
     private fun pendingUnread(): Int = pending?.unread ?: 0
 
@@ -445,6 +465,15 @@ internal class WsCarrier(
         val consumed = b.position() - p
         b.setLimit(limit)
         noteWant(want)
+        if (paused == Pause.Reader && consumed == 0) {
+            // The machine took nothing and paused (its reader still holds the last piece). The bytes stay with the link, which
+            // offers them again when the machine resumes; an empty message end has no bytes to leave, so the carrier offers it itself.
+            if (n == 0) {
+                endFrame()
+                owed = OFFER_EMPTY_END
+            }
+            return STOP
+        }
         frameDone += consumed
         frameLeft -= consumed
         if (frameLeft == 0L) {
@@ -554,7 +583,24 @@ internal class WsCarrier(
         val want = above.onBytes(fromPending, if (eom) Mark.EndOfMessage else Mark.None, now)
         pend.read()
         noteWant(want)
+        // What the machine waits on is not at the link: the carrier's own bytes are offered again by the flush that ends the wait.
+        if (paused == Pause.Reader) owed = if (eom) OFFER_PENDING_END else OFFER_PENDING
         return if (aboveWants == A_HOLD) STOP else CONTINUE
+    }
+
+    /** What the machine above asked to wait on, offered again now that its wait is over: only what is not at the link. */
+    private fun reofferOwed() {
+        val what = owed
+        owed = OFFER_NOTHING
+        when (what) {
+            OFFER_PENDING -> offerPending(false)
+            OFFER_PENDING_END -> offerPending(true)
+            OFFER_EMPTY_END -> {
+                curKind = msgKind
+                noteWant(above.onBytes(NoBytes, Mark.EndOfMessage, now))
+                if (paused == Pause.Reader) owed = OFFER_EMPTY_END
+            }
+        }
     }
 
     private fun noteWant(want: Want) {
@@ -699,8 +745,9 @@ internal class WsCarrier(
         if (!writeControls(room)) return deadlines(Next.Idle)
         var next = Next.Idle
         if (output == OUT_OPEN && verdict == null) {
-            if (aboveWants == A_HOLD) aboveWants = A_MORE
+            if (aboveWants == A_HOLD && paused == Pause.No) aboveWants = A_MORE
             next = above.onFlush(aboveOutlet, now)
+            if (paused == Pause.No && owed != OFFER_NOTHING) reofferOwed()
             sealOpen(endOfFlush = true)
             var aborted = false
             next.fold({}, {}, {}, { _ ->
@@ -1077,6 +1124,11 @@ internal class WsCarrier(
         const val A_HOLD = 1
         const val A_STOPPED = 2
 
+        const val OFFER_NOTHING = 0
+        const val OFFER_PENDING = 1
+        const val OFFER_PENDING_END = 2
+        const val OFFER_EMPTY_END = 3
+
         const val RX_HEADER = 0
         const val RX_PAYLOAD = 1
 
@@ -1109,6 +1161,8 @@ internal class WsCarrier(
 }
 
 /** No bytes: what a delivery that is only a mark lends. */
+private enum class Pause { No, Reader }
+
 private object NoBytes : Inlet {
     override val bytes: ReadBuffer get() = ReadBuffer.EMPTY_BUFFER
 

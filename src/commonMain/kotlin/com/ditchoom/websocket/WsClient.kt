@@ -70,7 +70,7 @@ internal class WsClient(
     limits: Limits,
     private val sendable: (SendableCloseCode) -> Boolean = { true },
 ) : MachineFactory {
-    val inbox = Inbox(limits.maxHeldMessages)
+    val inbox = Inbox(1, limits.maxMessageBytes.inWholeBytes, link.memory, this::refuseOversize)
 
     private val session: Session = Session(this, limits, Reconnect.Never)
     private val ws = WebSocket(this)
@@ -168,6 +168,14 @@ internal class WsClient(
 
     override fun verdict(end: Failure): Failure = end
 
+    /** The reader met a message past its limit: close with 1009 (RFC 6455 §7.4.1), or as near as this platform can send. */
+    private fun refuseOversize(over: End.Overrun) {
+        closeAs(
+            if (sendable(SendableCloseCode.MessageTooBig)) SendableCloseCode.MessageTooBig else SendableCloseCode.Normal,
+            CloseReason.None,
+        )
+    }
+
     // ── on the lane ─────────────────────────────────────────────────────────────────────────────────────────────
 
     fun owe(op: SendOp) {
@@ -184,12 +192,12 @@ internal class WsClient(
         closeReason = reason
     }
 
-    /** The machine of the one link: whole messages to the inbox, owed sends linked as messages. */
+    /** The machine of the one link: each piece of a message to the inbox as the carrier offers it, owed sends linked as messages. */
     private inner class Top(
         private val session: Session,
     ) : Machine {
         private var finished = false
-        private var overflowed = false
+        private var intake = Intake.Open
 
         private fun messages(): WsMessages = session.capability<WsMessages, WsMessages>({ it }, { throw NoCarrier() })
 
@@ -198,14 +206,22 @@ internal class WsClient(
             mark: Mark,
             now: Nanos,
         ): Want {
-            if (mark != Mark.EndOfMessage) return Want.More
+            if (mark == Mark.Finished) return Want.More
             val n = input.bytes.remaining()
-            val kind = messages().receiving
-            val kept = if (n == 0) EMPTY_MESSAGE else handleOf(input.keep(n))
-            if (!inbox.offer(kind, kept)) {
-                if (kept != EMPTY_MESSAGE) byteSegmentsOf(kept).close()
-                overflowed = true
+            if (n == 0 && mark != Mark.EndOfMessage) return Want.More
+            val ws = messages()
+            // One piece at a time: while the reader still holds the last one, take nothing and pause. The reader's release wakes
+            // the lane, the next flush resumes, and the carrier offers this piece again.
+            if (!inbox.hasRoom()) {
+                intake = Intake.Paused
+                ws.pause()
+                return Want.More
             }
+            val boundary = if (mark == Mark.EndOfMessage) Boundary.End else Boundary.More
+            // SEAM(utf8-per-piece): per-piece text validation goes here, on the first and every later piece of a Text message (the
+            // pending owner decision). Nothing is checked at this layer today; the carrier below checks text as it parses frames.
+            val kept = if (n == 0) EMPTY_PIECE else handleOf(input.keep(n))
+            inbox.offer(ws.receiving, kept, boundary, ws.wake)
             return Want.More
         }
 
@@ -213,7 +229,16 @@ internal class WsClient(
             out: Outlet,
             now: Nanos,
         ): Next {
-            if (overflowed) return Next.abort(WsCloseCode.PolicyViolation)
+            val resumed = intake == Intake.Paused && inbox.hasRoom()
+            if (resumed) {
+                intake = Intake.Open
+                messages().resume()
+            }
+            val next = flushOwed(out)
+            return if (resumed) Next.Reoffer else next
+        }
+
+        private fun flushOwed(out: Outlet): Next {
             if (finished) return Next.Idle
             val ws = messages()
             while (owed.isNotEmpty()) {
@@ -244,6 +269,9 @@ internal class WsClient(
         }
     }
 }
+
+/** Whether the machine takes bytes: paused while the reader holds a piece. */
+private enum class Intake { Open, Paused }
 
 /** One send: recorded on the lane, linked by the next flush, settled once the carrier took it. */
 internal class SendOp(
@@ -284,144 +312,5 @@ internal class NoCarrier : IllegalStateException()
 /** A run over a caller's body, which stays the caller's: nothing to give back. Made once. */
 private val Lent = RunRelease { }
 
-/** An empty message: nothing kept, so no handle (a handle's index is never negative). */
-private const val EMPTY_MESSAGE = Long.MIN_VALUE
-
-/** The one run of a kept message, read in place: an inlet keeps a whole message as one run. */
-private fun ByteSegments.onlyRun(): ReadBuffer {
-    var only: ReadBuffer = ReadBuffer.EMPTY_BUFFER
-    var runs = 0
-    forEachRun {
-        only = it
-        runs++
-    }
-    check(runs <= 1) { "a kept message is one run; this one has $runs" }
-    return only
-}
-
-/**
- * Whole messages from the lane (one producer) to the receiver (one at a time): a ring of [capacity] with no lock; a
- * receiver parks on one continuation, the lane wakes it. The end comes after every message before it, and is a separate
- * signal: [awaitEnd] never takes the receiver's wake-up, and any number of callers may wait on it.
- */
-internal class Inbox(
-    private val capacity: Int,
-    first: Long = 0L, // the index of the first message: 64 bits, so no count of messages wraps; a test starts it high
-) {
-    private val kinds = IntArray(capacity)
-
-    // Raw handles of the kept messages ([EMPTY_MESSAGE] for an empty one): an array of the value class would box each.
-    private val items = LongArray(capacity)
-    private val head = AtomicLong(first)
-    private val tail = AtomicLong(first)
-    private val waiter = AtomicReference<CancellableContinuation<Unit>?>(null)
-    private val ended = CompletableDeferred<End>()
-    private val flow = MutableStateFlow<StreamState>(StreamState.Open)
-    private val message = Message()
-
-    val state: StateFlow<StreamState> = flow.asStateFlow()
-
-    /** Lane: false when [capacity] messages are already waiting. */
-    fun offer(
-        kind: WsKind,
-        kept: Long,
-    ): Boolean {
-        val t = tail.load()
-        if (t - head.load() == capacity.toLong()) return false
-        val slot = (t % capacity).toInt()
-        kinds[slot] = kind.opcode
-        items[slot] = kept
-        tail.store(t + 1)
-        wake()
-        return true
-    }
-
-    /** Any thread, the first call wins: no message after it. */
-    fun end(end: End) {
-        if (ended.complete(end)) {
-            wake()
-            if (head.load() == tail.load()) flow.value = StreamState.Ended(end)
-        }
-    }
-
-    /** Releases every message nobody received. After the last receiver returned. */
-    fun discardAll() {
-        while (true) {
-            val h = head.load()
-            if (h == tail.load()) return
-            val slot = (h % capacity).toInt()
-            if (items[slot] != EMPTY_MESSAGE) byteSegmentsOf(items[slot]).close()
-            items[slot] = 0L
-            head.store(h + 1)
-        }
-    }
-
-    /** How the stream ended, once it has; any number of callers, none of which disturbs the receiver. */
-    suspend fun awaitEnd(): End = ended.await()
-
-    suspend fun receiveEach(each: FlowCollector<WsMessage>): End {
-        while (true) {
-            if (!take { each.emit(it) }) return endedWith()
-        }
-    }
-
-    suspend fun <R> receive(block: suspend (WsMessage) -> R): Outcome<R> {
-        var result: Outcome<R>? = null
-        if (take { result = Outcome.ok(block(it)) }) return result!!
-        return Outcome.failed(endedWith())
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class) // read only after the end was seen, so it is complete
-    private fun endedWith(): End {
-        val end = ended.getCompleted()
-        flow.value = StreamState.Ended(end)
-        return end
-    }
-
-    /** Runs [each] on the next message and answers true, or false once ended with nothing left. */
-    private suspend fun take(each: suspend (WsMessage) -> Unit): Boolean {
-        while (true) {
-            val h = head.load()
-            if (h != tail.load()) {
-                val slot = (h % capacity).toInt()
-                val kept = items[slot]
-                items[slot] = 0L
-                message.kind = WsKind.ofOpcode(kinds[slot])
-                message.bytes = if (kept == EMPTY_MESSAGE) ReadBuffer.EMPTY_BUFFER else byteSegmentsOf(kept).onlyRun()
-                try {
-                    each(message)
-                } finally {
-                    message.bytes = ReadBuffer.EMPTY_BUFFER
-                    if (kept != EMPTY_MESSAGE) byteSegmentsOf(kept).close()
-                    head.store(h + 1)
-                }
-                return true
-            }
-            if (ended.isCompleted && head.load() == tail.load()) return false
-            park()
-        }
-    }
-
-    private suspend fun park() {
-        suspendCancellableCoroutine { c ->
-            waiter.store(c)
-            if (head.load() != tail.load() || ended.isCompleted) {
-                if (waiter.compareAndSet(c, null)) c.resume(Unit)
-            }
-        }
-    }
-
-    private fun wake() {
-        waiter.exchange(null)?.resume(Unit)
-    }
-
-    private class Message : WsMessage {
-        override var kind: WsKind = WsKind.Binary
-        override var bytes: ReadBuffer = ReadBuffer.EMPTY_BUFFER
-
-        override fun text(): String {
-            val view = bytes.slice()
-            return view.readString(view.remaining())
-        }
-    }
-}
+/** An empty piece: nothing kept, so no handle (a handle's index is never negative). */
+internal const val EMPTY_PIECE = Long.MIN_VALUE

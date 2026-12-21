@@ -1,8 +1,11 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.managed
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Failure
 import com.ditchoom.outcome.Outcome
+import com.ditchoom.sansio.LaneWake
 import com.ditchoom.sansio.call.StreamState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -20,6 +23,11 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WsInboxTest {
+    private fun inboxOf(
+        capacity: Int,
+        first: Long = 0L,
+    ) = Inbox(capacity, 1L shl 20, BufferFactory.managed(), { }, first)
+
     private val gone = End.Threw(IllegalStateException("gone"))
 
     private fun <R> Outcome<R>.endOrNull(): Failure? = fold({ null }, { it })
@@ -27,7 +35,7 @@ class WsInboxTest {
     @Test
     fun theEndWakesTheReceiverAndTheCloserWhichBothWait() =
         runTest(UnconfinedTestDispatcher()) {
-            val inbox = Inbox(4)
+            val inbox = inboxOf(4)
             var read: Outcome<Unit>? = null
             var ended: End? = null
             val reader = launch { read = inbox.receive { } }
@@ -42,10 +50,10 @@ class WsInboxTest {
     @Test
     fun aMessageOfferedWhileTheCloserWaitsStillReachesTheReceiver() =
         runTest(UnconfinedTestDispatcher()) {
-            val inbox = Inbox(4)
+            val inbox = inboxOf(4)
             val reader = launch { inbox.receive { } }
             val closer = launch { inbox.awaitEnd() }
-            inbox.offer(WsKind.Text, Long.MIN_VALUE)
+            inbox.offer(WsKind.Text, Long.MIN_VALUE, Boundary.End, LaneWake { })
             assertTrue(reader.isCompleted, "a message offered while the closer waits never reached the receiver")
             assertFalse(closer.isCompleted)
             inbox.end(gone)
@@ -55,7 +63,7 @@ class WsInboxTest {
     @Test
     fun aCancelledReceiverLeavesTheCloserItsEnd() =
         runTest(UnconfinedTestDispatcher()) {
-            val inbox = Inbox(4)
+            val inbox = inboxOf(4)
             val reader = launch { inbox.receive { } }
             var ended: End? = null
             val closer = launch { ended = inbox.awaitEnd() }
@@ -68,7 +76,7 @@ class WsInboxTest {
     @Test
     fun aCancelledCloserLeavesTheReceiverItsEnd() =
         runTest(UnconfinedTestDispatcher()) {
-            val inbox = Inbox(4)
+            val inbox = inboxOf(4)
             var read: Outcome<Unit>? = null
             val reader = launch { read = inbox.receive { } }
             val closer = launch { inbox.awaitEnd() }
@@ -81,7 +89,7 @@ class WsInboxTest {
     @Test
     fun twoClosersBothSeeTheEnd() =
         runTest(UnconfinedTestDispatcher()) {
-            val inbox = Inbox(4)
+            val inbox = inboxOf(4)
             val seen = mutableListOf<End>()
             val first = launch { seen += inbox.awaitEnd() }
             val second = launch { seen += inbox.awaitEnd() }
@@ -93,7 +101,7 @@ class WsInboxTest {
     @Test
     fun anEndBeforeAnyoneWaitsIsSeenAtOnce() =
         runTest(UnconfinedTestDispatcher()) {
-            val inbox = Inbox(4)
+            val inbox = inboxOf(4)
             inbox.end(gone)
             assertEquals(gone, inbox.awaitEnd())
             assertEquals(gone, inbox.receive { }.endOrNull())
@@ -102,7 +110,7 @@ class WsInboxTest {
     @Test
     fun theFirstEndStandsAndTheStateReportsIt() =
         runTest(UnconfinedTestDispatcher()) {
-            val inbox = Inbox(4)
+            val inbox = inboxOf(4)
             inbox.end(gone)
             inbox.end(End.Threw(IllegalStateException("late")))
             assertEquals(gone, inbox.awaitEnd())
@@ -112,8 +120,8 @@ class WsInboxTest {
     @Test
     fun messagesQueuedBeforeTheEndAreStillReceived() =
         runTest(UnconfinedTestDispatcher()) {
-            val inbox = Inbox(4)
-            inbox.offer(WsKind.Binary, Long.MIN_VALUE)
+            val inbox = inboxOf(4)
+            inbox.offer(WsKind.Binary, Long.MIN_VALUE, Boundary.End, LaneWake { })
             inbox.end(gone)
             assertEquals<WsKind?>(WsKind.Binary, inbox.receive { it.kind }.fold({ it }, { null }))
             assertEquals(gone, inbox.receive { }.endOrNull())
@@ -122,12 +130,12 @@ class WsInboxTest {
     @Test
     fun theIndexKeepsCountingPastTheIntRange() =
         runTest(UnconfinedTestDispatcher()) {
-            val inbox = Inbox(4, Int.MAX_VALUE.toLong() - 3)
+            val inbox = inboxOf(4, Int.MAX_VALUE.toLong() - 3)
             repeat(10) {
-                assertTrue(inbox.offer(WsKind.Text, Long.MIN_VALUE), "offer $it refused")
+                assertTrue(inbox.offer(WsKind.Text, Long.MIN_VALUE, Boundary.End, LaneWake { }), "offer $it refused")
                 assertEquals(WsKind.Text, inbox.receive { m -> m.kind }.fold({ it }, { null }))
             }
-            repeat(4) { assertTrue(inbox.offer(WsKind.Binary, Long.MIN_VALUE)) }
-            assertFalse(inbox.offer(WsKind.Binary, Long.MIN_VALUE))
+            repeat(4) { assertTrue(inbox.offer(WsKind.Binary, Long.MIN_VALUE, Boundary.End, LaneWake { })) }
+            assertFalse(inbox.offer(WsKind.Binary, Long.MIN_VALUE, Boundary.End, LaneWake { }))
         }
 }

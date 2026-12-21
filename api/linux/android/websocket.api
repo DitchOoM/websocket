@@ -1,3 +1,11 @@
+public final class com/ditchoom/websocket/Boundary : java/lang/Enum {
+	public static final field End Lcom/ditchoom/websocket/Boundary;
+	public static final field More Lcom/ditchoom/websocket/Boundary;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/ditchoom/websocket/Boundary;
+	public static fun values ()[Lcom/ditchoom/websocket/Boundary;
+}
+
 public final class com/ditchoom/websocket/CloseReason {
 	public static final field Companion Lcom/ditchoom/websocket/CloseReason$Companion;
 	public static final field MAX_UTF8_BYTES I
@@ -59,6 +67,48 @@ public final class com/ditchoom/websocket/KeptPastOffered : java/lang/IllegalSta
 	public fun toString ()Ljava/lang/String;
 }
 
+public abstract interface class com/ditchoom/websocket/MessageEnd {
+}
+
+public final class com/ditchoom/websocket/MessageEnd$Cut : com/ditchoom/websocket/MessageEnd {
+	public fun <init> (Lcom/ditchoom/outcome/End;)V
+	public final fun getEnd ()Lcom/ditchoom/outcome/End;
+}
+
+public final class com/ditchoom/websocket/MessageEnd$Whole : com/ditchoom/websocket/MessageEnd {
+	public static final field INSTANCE Lcom/ditchoom/websocket/MessageEnd$Whole;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/ditchoom/websocket/MessageLimit {
+	public static final field Companion Lcom/ditchoom/websocket/MessageLimit$Companion;
+	public final fun admits (J)Z
+	public final fun getSize-6dmygjs ()J
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/ditchoom/websocket/MessageLimit$Companion {
+	public final fun getDefault ()Lcom/ditchoom/websocket/MessageLimit;
+	public final fun of-LRkh7Os (J)Lcom/ditchoom/websocket/MessageLimit$Made;
+}
+
+public abstract interface class com/ditchoom/websocket/MessageLimit$Made {
+}
+
+public final class com/ditchoom/websocket/MessageLimit$Made$Limit : com/ditchoom/websocket/MessageLimit$Made {
+	public fun <init> (Lcom/ditchoom/websocket/MessageLimit;)V
+	public final fun getLimit ()Lcom/ditchoom/websocket/MessageLimit;
+}
+
+public final class com/ditchoom/websocket/MessageLimit$Made$NotPositive : com/ditchoom/websocket/MessageLimit$Made {
+	public static final field INSTANCE Lcom/ditchoom/websocket/MessageLimit$Made$NotPositive;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/ditchoom/websocket/PerMessageDeflate : com/ditchoom/websocket/WsCompression {
 	public static final field Companion Lcom/ditchoom/websocket/PerMessageDeflate$Companion;
 	public final fun getClient-IlLCv1o ()I
@@ -72,6 +122,15 @@ public final class com/ditchoom/websocket/PerMessageDeflate : com/ditchoom/webso
 
 public final class com/ditchoom/websocket/PerMessageDeflate$Companion {
 	public final fun getDefault ()Lcom/ditchoom/websocket/PerMessageDeflate;
+}
+
+public final class com/ditchoom/websocket/ReceivedMessage {
+	public final fun getKind-ut0NA7o ()I
+	public final fun isNotNow (Ljava/lang/Object;)Z
+	public final fun lentPiece ()Lcom/ditchoom/websocket/WsPiece;
+	public final fun nextPieceNow ()Ljava/lang/Object;
+	public final fun nextPieceWaiting (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun pieceDone (Lcom/ditchoom/websocket/Boundary;)V
 }
 
 public final class com/ditchoom/websocket/SendableCloseCode {
@@ -171,6 +230,8 @@ public final class com/ditchoom/websocket/WebSocket : com/ditchoom/sansio/call/R
 	public fun getState ()Lkotlinx/coroutines/flow/StateFlow;
 	public fun read-ogkYw7w (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun readEach (Lkotlinx/coroutines/flow/FlowCollector;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun receive-lPfEYJk (Lcom/ditchoom/websocket/MessageLimit;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun receiveEach (Lcom/ditchoom/websocket/MessageLimit;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun send--8qcGro (Lcom/ditchoom/buffer/ReadBuffer;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun send-ogkYw7w (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun toString ()Ljava/lang/String;
@@ -179,6 +240,8 @@ public final class com/ditchoom/websocket/WebSocket : com/ditchoom/sansio/call/R
 public final class com/ditchoom/websocket/WebSocket$Companion {
 	public final fun carrier (Lcom/ditchoom/buffer/BufferFactory;Lcom/ditchoom/websocket/WsRequest;)Lcom/ditchoom/sansio/Carrier;
 	public final fun carrier (Lcom/ditchoom/buffer/BufferFactory;Lcom/ditchoom/websocket/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;)Lcom/ditchoom/sansio/Carrier;
+	public final fun carrier (Lcom/ditchoom/buffer/BufferFactory;Lcom/ditchoom/websocket/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;Lcom/ditchoom/websocket/MessageLimit;)Lcom/ditchoom/sansio/Carrier;
+	public final fun connect (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;Lcom/ditchoom/websocket/MessageLimit;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun connect (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun connect (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/WsRequest;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getDefaultLimits ()Lcom/ditchoom/sansio/Limits;
@@ -407,6 +470,10 @@ public final class com/ditchoom/websocket/WsKind$Companion {
 	public final fun getText-ut0NA7o ()I
 }
 
+public final class com/ditchoom/websocket/WsLentAfterScope : java/lang/IllegalStateException {
+	public fun getMessage ()Ljava/lang/String;
+}
+
 public final class com/ditchoom/websocket/WsLoss {
 	public static final field INSTANCE Lcom/ditchoom/websocket/WsLoss;
 	public final fun getCloseTimedOut-0OPBoro ()I
@@ -422,7 +489,31 @@ public abstract interface class com/ditchoom/websocket/WsMessage {
 public abstract interface class com/ditchoom/websocket/WsMessages {
 	public abstract fun closeWith-FXMaoXs (ILjava/lang/String;)V
 	public abstract fun getReceiving-ut0NA7o ()I
+	public abstract fun getWake ()Lcom/ditchoom/sansio/LaneWake;
+	public abstract fun pause ()V
+	public abstract fun resume ()V
 	public abstract fun sending-Bv-AQY8 (I)V
+}
+
+public final class com/ditchoom/websocket/WsPiece {
+	public final fun copy (Lcom/ditchoom/buffer/BufferFactory;)Lcom/ditchoom/buffer/PlatformBuffer;
+	public static synthetic fun copy$default (Lcom/ditchoom/websocket/WsPiece;Lcom/ditchoom/buffer/BufferFactory;ILjava/lang/Object;)Lcom/ditchoom/buffer/PlatformBuffer;
+	public final fun get (I)B
+	public final fun getRemaining ()I
+	public final fun readByte ()B
+	public final fun readInt ()I
+	public final fun readInto (Lcom/ditchoom/buffer/WriteBuffer;)I
+	public final fun readLong ()J
+	public final fun readShort ()S
+	public final fun readString (I)Ljava/lang/String;
+	public static synthetic fun readString$default (Lcom/ditchoom/websocket/WsPiece;IILjava/lang/Object;)Ljava/lang/String;
+	public final fun skip (I)V
+	public static synthetic fun skip$default (Lcom/ditchoom/websocket/WsPiece;IILjava/lang/Object;)V
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/ditchoom/websocket/WsPiecesKt {
+	public static final fun readEach (Lcom/ditchoom/websocket/ReceivedMessage;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface class com/ditchoom/websocket/WsRefusal : com/ditchoom/outcome/Rejected {

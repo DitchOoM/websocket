@@ -6,6 +6,17 @@
 // - Show declarations: true
 
 // Library unique name: <com.ditchoom:websocket>
+final enum class com.ditchoom.websocket/Boundary : kotlin/Enum<com.ditchoom.websocket/Boundary> { // com.ditchoom.websocket/Boundary|null[0]
+    enum entry End // com.ditchoom.websocket/Boundary.End|null[0]
+    enum entry More // com.ditchoom.websocket/Boundary.More|null[0]
+
+    final val entries // com.ditchoom.websocket/Boundary.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.ditchoom.websocket/Boundary> // com.ditchoom.websocket/Boundary.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.ditchoom.websocket/Boundary // com.ditchoom.websocket/Boundary.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.ditchoom.websocket/Boundary> // com.ditchoom.websocket/Boundary.values|values#static(){}[0]
+}
+
 abstract interface com.ditchoom.websocket/WsMessage { // com.ditchoom.websocket/WsMessage|null[0]
     abstract val bytes // com.ditchoom.websocket/WsMessage.bytes|{}bytes[0]
         abstract fun <get-bytes>(): com.ditchoom.buffer/ReadBuffer // com.ditchoom.websocket/WsMessage.bytes.<get-bytes>|<get-bytes>(){}[0]
@@ -18,12 +29,31 @@ abstract interface com.ditchoom.websocket/WsMessage { // com.ditchoom.websocket/
 abstract interface com.ditchoom.websocket/WsMessages { // com.ditchoom.websocket/WsMessages|null[0]
     abstract val receiving // com.ditchoom.websocket/WsMessages.receiving|{}receiving[0]
         abstract fun <get-receiving>(): com.ditchoom.websocket/WsKind // com.ditchoom.websocket/WsMessages.receiving.<get-receiving>|<get-receiving>(){}[0]
+    abstract val wake // com.ditchoom.websocket/WsMessages.wake|{}wake[0]
+        abstract fun <get-wake>(): com.ditchoom.sansio/LaneWake // com.ditchoom.websocket/WsMessages.wake.<get-wake>|<get-wake>(){}[0]
 
     abstract fun closeWith(com.ditchoom.websocket/SendableCloseCode, com.ditchoom.websocket/CloseReason) // com.ditchoom.websocket/WsMessages.closeWith|closeWith(com.ditchoom.websocket.SendableCloseCode;com.ditchoom.websocket.CloseReason){}[0]
+    abstract fun pause() // com.ditchoom.websocket/WsMessages.pause|pause(){}[0]
+    abstract fun resume() // com.ditchoom.websocket/WsMessages.resume|resume(){}[0]
     abstract fun sending(com.ditchoom.websocket/WsKind) // com.ditchoom.websocket/WsMessages.sending|sending(com.ditchoom.websocket.WsKind){}[0]
 }
 
 abstract interface com.ditchoom.websocket/WsTolerable : com.ditchoom.sansio/Tolerable<com.ditchoom.websocket/WsViolation>, com.ditchoom.sansio/Violation // com.ditchoom.websocket/WsTolerable|null[0]
+
+sealed interface com.ditchoom.websocket/MessageEnd { // com.ditchoom.websocket/MessageEnd|null[0]
+    final class Cut : com.ditchoom.websocket/MessageEnd { // com.ditchoom.websocket/MessageEnd.Cut|null[0]
+        constructor <init>(com.ditchoom.outcome/End) // com.ditchoom.websocket/MessageEnd.Cut.<init>|<init>(com.ditchoom.outcome.End){}[0]
+
+        final val end // com.ditchoom.websocket/MessageEnd.Cut.end|{}end[0]
+            final fun <get-end>(): com.ditchoom.outcome/End // com.ditchoom.websocket/MessageEnd.Cut.end.<get-end>|<get-end>(){}[0]
+    }
+
+    final object Whole : com.ditchoom.websocket/MessageEnd { // com.ditchoom.websocket/MessageEnd.Whole|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket/MessageEnd.Whole.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.ditchoom.websocket/MessageEnd.Whole.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.ditchoom.websocket/MessageEnd.Whole.toString|toString(){}[0]
+    }
+}
 
 sealed interface com.ditchoom.websocket/WsClose { // com.ditchoom.websocket/WsClose|null[0]
     final class Ended : com.ditchoom.websocket/WsClose { // com.ditchoom.websocket/WsClose.Ended|null[0]
@@ -283,6 +313,36 @@ final class com.ditchoom.websocket/KeptPastOffered : kotlin/IllegalStateExceptio
     final fun toString(): kotlin/String // com.ditchoom.websocket/KeptPastOffered.toString|toString(){}[0]
 }
 
+final class com.ditchoom.websocket/MessageLimit { // com.ditchoom.websocket/MessageLimit|null[0]
+    final val size // com.ditchoom.websocket/MessageLimit.size|{}size[0]
+        final fun <get-size>(): com.ditchoom.buffer/ByteCount // com.ditchoom.websocket/MessageLimit.size.<get-size>|<get-size>(){}[0]
+
+    final fun admits(kotlin/Long): kotlin/Boolean // com.ditchoom.websocket/MessageLimit.admits|admits(kotlin.Long){}[0]
+    final fun toString(): kotlin/String // com.ditchoom.websocket/MessageLimit.toString|toString(){}[0]
+
+    sealed interface Made { // com.ditchoom.websocket/MessageLimit.Made|null[0]
+        final class Limit : com.ditchoom.websocket/MessageLimit.Made { // com.ditchoom.websocket/MessageLimit.Made.Limit|null[0]
+            constructor <init>(com.ditchoom.websocket/MessageLimit) // com.ditchoom.websocket/MessageLimit.Made.Limit.<init>|<init>(com.ditchoom.websocket.MessageLimit){}[0]
+
+            final val limit // com.ditchoom.websocket/MessageLimit.Made.Limit.limit|{}limit[0]
+                final fun <get-limit>(): com.ditchoom.websocket/MessageLimit // com.ditchoom.websocket/MessageLimit.Made.Limit.limit.<get-limit>|<get-limit>(){}[0]
+        }
+
+        final object NotPositive : com.ditchoom.websocket/MessageLimit.Made { // com.ditchoom.websocket/MessageLimit.Made.NotPositive|null[0]
+            final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket/MessageLimit.Made.NotPositive.equals|equals(kotlin.Any?){}[0]
+            final fun hashCode(): kotlin/Int // com.ditchoom.websocket/MessageLimit.Made.NotPositive.hashCode|hashCode(){}[0]
+            final fun toString(): kotlin/String // com.ditchoom.websocket/MessageLimit.Made.NotPositive.toString|toString(){}[0]
+        }
+    }
+
+    final object Companion { // com.ditchoom.websocket/MessageLimit.Companion|null[0]
+        final val Default // com.ditchoom.websocket/MessageLimit.Companion.Default|{}Default[0]
+            final fun <get-Default>(): com.ditchoom.websocket/MessageLimit // com.ditchoom.websocket/MessageLimit.Companion.Default.<get-Default>|<get-Default>(){}[0]
+
+        final fun of(com.ditchoom.buffer/ByteCount): com.ditchoom.websocket/MessageLimit.Made // com.ditchoom.websocket/MessageLimit.Companion.of|of(com.ditchoom.buffer.ByteCount){}[0]
+    }
+}
+
 final class com.ditchoom.websocket/PerMessageDeflate : com.ditchoom.websocket/WsCompression { // com.ditchoom.websocket/PerMessageDeflate|null[0]
     final val client // com.ditchoom.websocket/PerMessageDeflate.client|{}client[0]
         final fun <get-client>(): com.ditchoom.websocket/Takeover // com.ditchoom.websocket/PerMessageDeflate.client.<get-client>|<get-client>(){}[0]
@@ -302,6 +362,17 @@ final class com.ditchoom.websocket/PerMessageDeflate : com.ditchoom.websocket/Ws
     }
 }
 
+final class com.ditchoom.websocket/ReceivedMessage { // com.ditchoom.websocket/ReceivedMessage|null[0]
+    final val kind // com.ditchoom.websocket/ReceivedMessage.kind|{}kind[0]
+        final fun <get-kind>(): com.ditchoom.websocket/WsKind // com.ditchoom.websocket/ReceivedMessage.kind.<get-kind>|<get-kind>(){}[0]
+
+    final fun isNotNow(kotlin/Any): kotlin/Boolean // com.ditchoom.websocket/ReceivedMessage.isNotNow|isNotNow(kotlin.Any){}[0]
+    final fun lentPiece(): com.ditchoom.websocket/WsPiece // com.ditchoom.websocket/ReceivedMessage.lentPiece|lentPiece(){}[0]
+    final fun nextPieceNow(): kotlin/Any // com.ditchoom.websocket/ReceivedMessage.nextPieceNow|nextPieceNow(){}[0]
+    final fun pieceDone(com.ditchoom.websocket/Boundary) // com.ditchoom.websocket/ReceivedMessage.pieceDone|pieceDone(com.ditchoom.websocket.Boundary){}[0]
+    final suspend fun nextPieceWaiting(): kotlin/Any // com.ditchoom.websocket/ReceivedMessage.nextPieceWaiting|nextPieceWaiting(){}[0]
+}
+
 final class com.ditchoom.websocket/WaitOutOfRange : kotlin/IllegalArgumentException { // com.ditchoom.websocket/WaitOutOfRange|null[0]
     constructor <init>(kotlin.time/Duration) // com.ditchoom.websocket/WaitOutOfRange.<init>|<init>(kotlin.time.Duration){}[0]
 
@@ -317,8 +388,10 @@ final class com.ditchoom.websocket/WebSocket : com.ditchoom.sansio.call/ReceiveS
 
     final fun toString(): kotlin/String // com.ditchoom.websocket/WebSocket.toString|toString(){}[0]
     final suspend fun <#A1: kotlin/Any?> read(kotlin.coroutines/SuspendFunction1<com.ditchoom.websocket/WsMessage, #A1>): com.ditchoom.outcome/Outcome<#A1> // com.ditchoom.websocket/WebSocket.read|read(kotlin.coroutines.SuspendFunction1<com.ditchoom.websocket.WsMessage,0:0>){0§<kotlin.Any?>}[0]
+    final suspend fun <#A1: kotlin/Any?> receive(com.ditchoom.websocket/MessageLimit, kotlin.coroutines/SuspendFunction1<com.ditchoom.websocket/ReceivedMessage, #A1>): com.ditchoom.outcome/Outcome<#A1> // com.ditchoom.websocket/WebSocket.receive|receive(com.ditchoom.websocket.MessageLimit;kotlin.coroutines.SuspendFunction1<com.ditchoom.websocket.ReceivedMessage,0:0>){0§<kotlin.Any?>}[0]
     final suspend fun close(com.ditchoom.websocket/SendableCloseCode, com.ditchoom.websocket/CloseReason): com.ditchoom.websocket/WsClose // com.ditchoom.websocket/WebSocket.close|close(com.ditchoom.websocket.SendableCloseCode;com.ditchoom.websocket.CloseReason){}[0]
     final suspend fun readEach(kotlinx.coroutines.flow/FlowCollector<com.ditchoom.websocket/WsMessage>): com.ditchoom.outcome/End // com.ditchoom.websocket/WebSocket.readEach|readEach(kotlinx.coroutines.flow.FlowCollector<com.ditchoom.websocket.WsMessage>){}[0]
+    final suspend fun receiveEach(com.ditchoom.websocket/MessageLimit, kotlin.coroutines/SuspendFunction1<com.ditchoom.websocket/ReceivedMessage, kotlin/Unit>): com.ditchoom.outcome/End // com.ditchoom.websocket/WebSocket.receiveEach|receiveEach(com.ditchoom.websocket.MessageLimit;kotlin.coroutines.SuspendFunction1<com.ditchoom.websocket.ReceivedMessage,kotlin.Unit>){}[0]
     final suspend fun send(com.ditchoom.buffer/ReadBuffer, com.ditchoom.websocket/WsKind): com.ditchoom.outcome/Outcome<kotlin/Unit> // com.ditchoom.websocket/WebSocket.send|send(com.ditchoom.buffer.ReadBuffer;com.ditchoom.websocket.WsKind){}[0]
     final suspend fun send(kotlin/String): com.ditchoom.outcome/Outcome<kotlin/Unit> // com.ditchoom.websocket/WebSocket.send|send(kotlin.String){}[0]
 
@@ -328,11 +401,34 @@ final class com.ditchoom.websocket/WebSocket : com.ditchoom.sansio.call/ReceiveS
 
         final fun (context(com.ditchoom.buffer/BufferFactory)).carrier(com.ditchoom.websocket/WsRequest): com.ditchoom.sansio/Carrier // com.ditchoom.websocket/WebSocket.Companion.carrier|carrier(com.ditchoom.buffer.BufferFactory)(com.ditchoom.websocket.WsRequest){}[0]
         final fun (context(com.ditchoom.buffer/BufferFactory)).carrier(com.ditchoom.websocket/WsRequest, com.ditchoom.outcome/CodeDecoder, com.ditchoom.sansio/Limits): com.ditchoom.sansio/Carrier // com.ditchoom.websocket/WebSocket.Companion.carrier|carrier(com.ditchoom.buffer.BufferFactory)(com.ditchoom.websocket.WsRequest;com.ditchoom.outcome.CodeDecoder;com.ditchoom.sansio.Limits){}[0]
+        final fun (context(com.ditchoom.buffer/BufferFactory)).carrier(com.ditchoom.websocket/WsRequest, com.ditchoom.outcome/CodeDecoder, com.ditchoom.sansio/Limits, com.ditchoom.websocket/MessageLimit): com.ditchoom.sansio/Carrier // com.ditchoom.websocket/WebSocket.Companion.carrier|carrier(com.ditchoom.buffer.BufferFactory)(com.ditchoom.websocket.WsRequest;com.ditchoom.outcome.CodeDecoder;com.ditchoom.sansio.Limits;com.ditchoom.websocket.MessageLimit){}[0]
         final fun over(com.ditchoom.sansio/Transport, com.ditchoom.sansio/Carrier): com.ditchoom.sansio/Transport // com.ditchoom.websocket/WebSocket.Companion.over|over(com.ditchoom.sansio.Transport;com.ditchoom.sansio.Carrier){}[0]
         final fun over(com.ditchoom.sansio/Transport, com.ditchoom.websocket/WsRequest): com.ditchoom.sansio/Transport // com.ditchoom.websocket/WebSocket.Companion.over|over(com.ditchoom.sansio.Transport;com.ditchoom.websocket.WsRequest){}[0]
+        final suspend fun <#A2: kotlin/Any?> connect(com.ditchoom.sansio/Transport, com.ditchoom.websocket/WsRequest, com.ditchoom.outcome/CodeDecoder, com.ditchoom.sansio/Limits, com.ditchoom.websocket/MessageLimit, kotlin.coroutines/SuspendFunction2<kotlinx.coroutines/CoroutineScope, com.ditchoom.websocket/WebSocket, #A2>): #A2 // com.ditchoom.websocket/WebSocket.Companion.connect|connect(com.ditchoom.sansio.Transport;com.ditchoom.websocket.WsRequest;com.ditchoom.outcome.CodeDecoder;com.ditchoom.sansio.Limits;com.ditchoom.websocket.MessageLimit;kotlin.coroutines.SuspendFunction2<kotlinx.coroutines.CoroutineScope,com.ditchoom.websocket.WebSocket,0:0>){0§<kotlin.Any?>}[0]
         final suspend fun <#A2: kotlin/Any?> connect(com.ditchoom.sansio/Transport, com.ditchoom.websocket/WsRequest, com.ditchoom.outcome/CodeDecoder, com.ditchoom.sansio/Limits, kotlin.coroutines/SuspendFunction2<kotlinx.coroutines/CoroutineScope, com.ditchoom.websocket/WebSocket, #A2>): #A2 // com.ditchoom.websocket/WebSocket.Companion.connect|connect(com.ditchoom.sansio.Transport;com.ditchoom.websocket.WsRequest;com.ditchoom.outcome.CodeDecoder;com.ditchoom.sansio.Limits;kotlin.coroutines.SuspendFunction2<kotlinx.coroutines.CoroutineScope,com.ditchoom.websocket.WebSocket,0:0>){0§<kotlin.Any?>}[0]
         final suspend fun <#A2: kotlin/Any?> connect(com.ditchoom.sansio/Transport, com.ditchoom.websocket/WsRequest, kotlin.coroutines/SuspendFunction2<kotlinx.coroutines/CoroutineScope, com.ditchoom.websocket/WebSocket, #A2>): #A2 // com.ditchoom.websocket/WebSocket.Companion.connect|connect(com.ditchoom.sansio.Transport;com.ditchoom.websocket.WsRequest;kotlin.coroutines.SuspendFunction2<kotlinx.coroutines.CoroutineScope,com.ditchoom.websocket.WebSocket,0:0>){0§<kotlin.Any?>}[0]
     }
+}
+
+final class com.ditchoom.websocket/WsLentAfterScope : kotlin/IllegalStateException { // com.ditchoom.websocket/WsLentAfterScope|null[0]
+    final val message // com.ditchoom.websocket/WsLentAfterScope.message|{}message[0]
+        final fun <get-message>(): kotlin/String // com.ditchoom.websocket/WsLentAfterScope.message.<get-message>|<get-message>(){}[0]
+}
+
+final class com.ditchoom.websocket/WsPiece { // com.ditchoom.websocket/WsPiece|null[0]
+    final val remaining // com.ditchoom.websocket/WsPiece.remaining|{}remaining[0]
+        final fun <get-remaining>(): kotlin/Int // com.ditchoom.websocket/WsPiece.remaining.<get-remaining>|<get-remaining>(){}[0]
+
+    final fun copy(com.ditchoom.buffer/BufferFactory = ...): com.ditchoom.buffer/PlatformBuffer // com.ditchoom.websocket/WsPiece.copy|copy(com.ditchoom.buffer.BufferFactory){}[0]
+    final fun get(kotlin/Int): kotlin/Byte // com.ditchoom.websocket/WsPiece.get|get(kotlin.Int){}[0]
+    final fun readByte(): kotlin/Byte // com.ditchoom.websocket/WsPiece.readByte|readByte(){}[0]
+    final fun readInt(): kotlin/Int // com.ditchoom.websocket/WsPiece.readInt|readInt(){}[0]
+    final fun readInto(com.ditchoom.buffer/WriteBuffer): kotlin/Int // com.ditchoom.websocket/WsPiece.readInto|readInto(com.ditchoom.buffer.WriteBuffer){}[0]
+    final fun readLong(): kotlin/Long // com.ditchoom.websocket/WsPiece.readLong|readLong(){}[0]
+    final fun readShort(): kotlin/Short // com.ditchoom.websocket/WsPiece.readShort|readShort(){}[0]
+    final fun readString(kotlin/Int = ...): kotlin/String // com.ditchoom.websocket/WsPiece.readString|readString(kotlin.Int){}[0]
+    final fun skip(kotlin/Int = ...) // com.ditchoom.websocket/WsPiece.skip|skip(kotlin.Int){}[0]
+    final fun toString(): kotlin/String // com.ditchoom.websocket/WsPiece.toString|toString(){}[0]
 }
 
 final class com.ditchoom.websocket/WsRequest { // com.ditchoom.websocket/WsRequest|null[0]
@@ -601,6 +697,8 @@ final object com.ditchoom.websocket/WsLoss { // com.ditchoom.websocket/WsLoss|nu
     final val HandshakeEnded // com.ditchoom.websocket/WsLoss.HandshakeEnded|{}HandshakeEnded[0]
         final fun <get-HandshakeEnded>(): com.ditchoom.outcome/LossKind // com.ditchoom.websocket/WsLoss.HandshakeEnded.<get-HandshakeEnded>|<get-HandshakeEnded>(){}[0]
 }
+
+final suspend inline fun (com.ditchoom.websocket/ReceivedMessage).com.ditchoom.websocket/readEach(kotlin/Function2<com.ditchoom.websocket/WsPiece, com.ditchoom.websocket/Boundary, kotlin/Unit>): com.ditchoom.websocket/MessageEnd // com.ditchoom.websocket/readEach|readEach@com.ditchoom.websocket.ReceivedMessage(kotlin.Function2<com.ditchoom.websocket.WsPiece,com.ditchoom.websocket.Boundary,kotlin.Unit>){}[0]
 
 // Targets: [js]
 final fun (com.ditchoom.websocket/WebSocket.Companion).com.ditchoom.websocket/transport(com.ditchoom.websocket/WsRequest, com.ditchoom.buffer/BufferFactory, com.ditchoom.outcome/CodeDecoder = ..., com.ditchoom.sansio/Limits = ...): com.ditchoom.sansio/Transport // com.ditchoom.websocket/transport|transport@com.ditchoom.websocket.WebSocket.Companion(com.ditchoom.websocket.WsRequest;com.ditchoom.buffer.BufferFactory;com.ditchoom.outcome.CodeDecoder;com.ditchoom.sansio.Limits){}[0]

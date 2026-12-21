@@ -160,6 +160,7 @@ internal object PushClock : Clock {
 /** The layer the session's machine finds the [WsMessages] capability on: it passes everything through. */
 private class KindLayer(
     initial: WsKind,
+    override val wake: LaneWake,
 ) : Machine,
     WsMessages {
     lateinit var above: Machine
@@ -171,6 +172,17 @@ private class KindLayer(
         private set
     var closeReason: String = ""
         private set
+
+    var pauses = PushPause.No
+        private set
+
+    override fun pause() {
+        pauses = PushPause.Reader
+    }
+
+    override fun resume() {
+        pauses = PushPause.No
+    }
 
     override fun sending(kind: WsKind) {
         sendKind = kind
@@ -213,7 +225,10 @@ private sealed interface Phase {
 }
 
 /** The machine's answer to its input: offered, held until its next flush, or stopped for good. */
-private enum class Input { Open, Held, Stopped }
+private enum class Input { Open, Held, Paused, Stopped }
+
+/** Whether the machine paused for its reader: it takes no message until it resumes, at a flush. */
+private enum class PushPause { No, Reader }
 
 /** Our direction: writable, a close owed after this flush, or sent. */
 private enum class Ours { Open, FinishOwed, Finished }
@@ -253,8 +268,8 @@ private class PushLane(
     private val limits: Limits,
     private val memory: BufferFactory,
 ) {
-    private val layer = KindLayer(request.kind)
     private val wake = LaneWake { events.trySend(Event.Wake) }
+    private val layer = KindLayer(request.kind, wake)
     private val pending = ArrayDeque<Event.Message>()
     private val staging: PlatformBuffer = memory.allocate(STAGING_BYTES.bytes)
     private val driven = session.under(Carrier { above, _ -> layer.also { it.above = above } })
@@ -370,6 +385,7 @@ private class PushLane(
                     hold = { input = Input.Held },
                     stop = { _ -> input = Input.Stopped },
                 )
+                if (layer.pauses == PushPause.Reader && unread > 0) input = Input.Paused
                 if (unread == 0 || input != Input.Open) break
             }
             val unread = msg.bytes.remaining()
@@ -382,7 +398,7 @@ private class PushLane(
                     pending.removeFirst()
                     held.addAndFetch(-(msg.total - msg.kept).toLong())
                 }
-                input == Input.Held -> return
+                input == Input.Held || input == Input.Paused -> return
                 else -> {
                     pending.removeFirst()
                     held.addAndFetch(-(msg.total - msg.kept).toLong())
@@ -408,6 +424,10 @@ private class PushLane(
         if (boundaryEachFlush()) sendStaged()
         var again = input == Input.Held && pending.isNotEmpty()
         if (input == Input.Held) input = Input.Open
+        if (input == Input.Paused && layer.pauses == PushPause.No) {
+            input = Input.Open
+            again = pending.isNotEmpty()
+        }
         next.fold(
             idle = { machineWakeAt = NEVER },
             wakeAt = { machineWakeAt = it.raw },

@@ -15,6 +15,7 @@ import com.ditchoom.sansio.Limits
 import com.ditchoom.sansio.Nanos
 import com.ditchoom.sansio.Redial
 import com.ditchoom.sansio.Transport
+import com.ditchoom.sansio.asEnd
 import com.ditchoom.sansio.call.ReceiveStream
 import com.ditchoom.sansio.call.StreamState
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +43,27 @@ public class WebSocket internal constructor(
     override suspend fun readEach(each: FlowCollector<WsMessage>): End = client.inbox.receiveEach(each)
 
     override suspend fun <R> read(block: suspend (WsMessage) -> R): Outcome<R> = client.inbox.receive(block)
+
+    /**
+     * Waits for the next message and lends it to [block] to read piece by piece ([ReceivedMessage.readEach]): one piece is held at a
+     * time, whatever the message's size, so a message far over [WebSocket.DefaultLimits] can be read in bounded memory. [limit] is
+     * the most this read accepts of one message; past it the read ends [MessageEnd.Cut] with [com.ditchoom.outcome.End.Overrun] and the
+     * connection closes with 1009. The whole-message reads ([read], [readEach]) are the same reads, assembled, under the connection's
+     * [com.ditchoom.sansio.Limits.maxMessageBytes]. What [block] leaves unread of the message is skipped. The failure is the end the
+     * connection came to. One reader at a time, of either kind.
+     */
+    public suspend fun <R> receive(
+        limit: MessageLimit,
+        block: suspend ReceivedMessage.() -> R,
+    ): Outcome<R> = client.inbox.receivePieces(limit, block)
+
+    /** [receive] again and again until the connection ends, and answers how it ended. */
+    public suspend fun receiveEach(
+        limit: MessageLimit,
+        block: suspend ReceivedMessage.() -> Unit,
+    ): End {
+        while (true) receive(limit, block).fold({ }, { return it.asEnd() })
+    }
 
     override val state: StateFlow<StreamState> get() = client.inbox.state
 
@@ -87,13 +109,33 @@ public class WebSocket internal constructor(
             request: WsRequest,
             codes: CodeDecoder,
             limits: Limits,
+        ): Carrier = carrierUpTo(request, codes, limits, limits.maxMessageBytes.inWholeBytes)
+
+        /**
+         * As the other [carrier], the link's own ceiling on a message being the larger of [Limits.maxMessageBytes] and [pieces]: what
+         * the pieces of a message read through [receive] may add up to. The whole-message reads stay under `limits`.
+         */
+        context(memory: BufferFactory)
+        public fun carrier(
+            request: WsRequest,
+            codes: CodeDecoder,
+            limits: Limits,
+            pieces: MessageLimit,
+        ): Carrier = carrierUpTo(request, codes, limits, maxOf(limits.maxMessageBytes.inWholeBytes, pieces.size.inWholeBytes))
+
+        context(memory: BufferFactory)
+        private fun carrierUpTo(
+            request: WsRequest,
+            codes: CodeDecoder,
+            limits: Limits,
+            ceiling: Long,
         ): Carrier =
             Carrier { above, wake ->
                 WsCarrier(
                     above,
                     request,
                     codes,
-                    limits.maxMessageBytes.inWholeBytes,
+                    ceiling,
                     limits.maxQueuedSendBytes.inWholeBytes,
                     memory,
                     Random.Default,
@@ -131,6 +173,20 @@ public class WebSocket internal constructor(
             limits: Limits,
             block: suspend CoroutineScope.(WebSocket) -> R,
         ): R = WsClient(over(below, context(below.memory) { carrier(request, codes, limits) }), request.closeWithin, limits).use(block)
+
+        /**
+         * As the other [connect], with the link's ceiling for a message read piece by piece at [pieces] (when larger than
+         * `limits.maxMessageBytes`, which keeps bounding the whole-message reads).
+         */
+        public suspend fun <R> connect(
+            below: Transport,
+            request: WsRequest,
+            codes: CodeDecoder,
+            limits: Limits,
+            pieces: MessageLimit,
+            block: suspend CoroutineScope.(WebSocket) -> R,
+        ): R =
+            WsClient(over(below, context(below.memory) { carrier(request, codes, limits, pieces) }), request.closeWithin, limits).use(block)
     }
 }
 
