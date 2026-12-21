@@ -6,6 +6,7 @@ import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.Utf8
+import com.ditchoom.buffer.Utf8Check
 import com.ditchoom.buffer.Utf8Checked
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.pool.ByteSegments
@@ -78,6 +79,14 @@ internal class Inbox(
 
     // Raw handles of the kept pieces ([EMPTY_PIECE] for an empty one): an array of the value class would box each.
     private val items = LongArray(capacity)
+
+    // The buffer library's proof for the message a piece ends: a non-null field of a value class is a plain Int, where an array of the
+    // class would box each, so each slot is an object that was allocated once and holds the Int.
+    private class ProofSlot {
+        @JvmField var proof: Utf8Checked = Utf8Checked.Empty
+    }
+
+    private val proofs = Array(capacity) { ProofSlot() }
     private val head = AtomicLong(first)
     private val tail = AtomicLong(first)
     private val waiter = AtomicReference<CancellableContinuation<Unit>?>(null)
@@ -105,6 +114,7 @@ internal class Inbox(
     private var heldKind = WsKind.Binary
     private var heldBoundary = Boundary.End
     private var heldBytes: ReadBuffer = ReadBuffer.EMPTY_BUFFER
+    private var heldProof = Utf8Checked.Empty
     private var total = 0L
     private var over: End = NotOver
     private var assembly: PlatformBuffer = memory.allocate(ASSEMBLY_START.bytes)
@@ -120,6 +130,7 @@ internal class Inbox(
         kept: Long,
         boundary: Boundary,
         wake: LaneWake,
+        proof: Utf8Checked = Utf8Checked.Empty,
     ): Boolean {
         val t = tail.load()
         if (t - head.load() == capacity.toLong()) return false
@@ -127,6 +138,7 @@ internal class Inbox(
         kinds[slot] = kind.opcode
         boundaries[slot] = if (boundary == Boundary.End) 1 else 0
         items[slot] = kept
+        proofs[slot].proof = proof
         lane = wake
         tail.store(t + 1)
         wakeReader()
@@ -178,6 +190,7 @@ internal class Inbox(
         if (pieceOver(heldBytes.remaining())) return false
         message.kind = heldKind
         message.check = textCheck
+        message.proof = heldProof
         if (heldBoundary == Boundary.End) {
             // One piece, the common message: lent in place, no copy.
             message.bytes = heldBytes
@@ -204,6 +217,7 @@ internal class Inbox(
         }
         assembly.resetForRead()
         message.bytes = assembly
+        message.proof = heldProof // the last piece's: the proof covers the whole message
         try {
             each(message)
         } finally {
@@ -357,6 +371,7 @@ internal class Inbox(
             heldKept = items[slot]
             heldKind = WsKind.ofOpcode(kinds[slot])
             heldBoundary = if (boundaries[slot] == 1) Boundary.End else Boundary.More
+            heldProof = proofs[slot].proof
             heldBytes = if (heldKept == EMPTY_PIECE) ReadBuffer.EMPTY_BUFFER else byteSegmentsOf(heldKept).onlyRun()
             holds = Holds.Piece
             return Taken.Piece
@@ -403,23 +418,33 @@ internal class Inbox(
         override var kind: WsKind = WsKind.Binary
         override var bytes: ReadBuffer = ReadBuffer.EMPTY_BUFFER
         var check: WsTextCheck = WsTextCheck.Checked
+        var proof: Utf8Checked = Utf8Checked.Empty
 
         override fun text(): String {
             val view = bytes.slice()
-            // A text message is one decode: the carrier checked its bytes as they arrived, so the decode neither validates nor looks for a
-            // substitute. Under a tolerated check nothing was inspected and the lenient read repairs what it finds. A binary message keeps
-            // the strict read.
-            return when {
-                kind != WsKind.Text -> view.readText(view.remaining(), Utf8.Strict)
-                check === WsTextCheck.Checked -> view.readText(Utf8Checked.attest(view.remaining()))
-                else -> view.readText(view.remaining(), Utf8.Lenient)
+            val n = view.remaining()
+            // A text message is one decode: the carrier checked its bytes as they arrived and the buffer library's proof says so, so the
+            // decode neither validates nor looks for a substitute. Under a tolerated check nothing was inspected and the lenient read
+            // repairs what it finds. A binary message keeps the strict read.
+            if (kind != WsKind.Text) return view.readText(n, Utf8.Strict)
+            if (check !== WsTextCheck.Checked) return view.readText(n, Utf8.Lenient)
+            if (proof.byteCount == n) return view.readText(proof)
+            // The proof does not cover these bytes (a page's own WebSocket proves nothing): check them here, once.
+            return when (val made = Utf8Checked.of(view, view.position(), n)) {
+                is Utf8Check.Valid -> view.readText(made.proof)
+                else -> view.readText(n, Utf8.Lenient)
             }
         }
 
         override fun utf8(): WsTextBytes {
             if (kind != WsKind.Text || check !== WsTextCheck.Checked) return WsTextBytes.Unchecked
-            // The carrier checked every piece of this message as it arrived (Utf8Check), so these bytes carry the buffer library's proof.
-            return WsTextBytes.Checked(Utf8Bytes(bytes, Utf8Checked.attest(bytes.remaining())))
+            val n = bytes.remaining()
+            // The carrier's proof when it covers exactly these bytes, otherwise one check here.
+            if (proof.byteCount == n) return WsTextBytes.Checked(Utf8Bytes(bytes, proof))
+            return when (val made = Utf8Checked.of(bytes, bytes.position(), n)) {
+                is Utf8Check.Valid -> WsTextBytes.Checked(Utf8Bytes(bytes, made.proof))
+                else -> WsTextBytes.Unchecked
+            }
         }
     }
 }

@@ -1,12 +1,8 @@
-@file:OptIn(com.ditchoom.buffer.InternalBufferApi::class)
-
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.Utf8Check
 import com.ditchoom.buffer.Utf8Checked
-import com.ditchoom.buffer.Utf8Checker
-import com.ditchoom.buffer.Utf8Progress
-import com.ditchoom.buffer.Utf8Window
 import com.ditchoom.buffer.readText
 import com.ditchoom.outcome.Rejected
 
@@ -42,19 +38,12 @@ public class Utf8Bytes internal constructor(
 
     public companion object {
         /** Checks [bytes] (position to limit; nothing moves): [Utf8Made.Checked] when well-formed, or where the first bad sequence starts. */
-        public fun check(bytes: ReadBuffer): Utf8Made {
-            val length = bytes.remaining()
-            val checker = Utf8Checker()
-            if (!checker.check(bytes, bytes.position(), length)) return Utf8Made.Malformed(checker.malformedAt)
-            if (!checker.atBoundary) return Utf8Made.Malformed(length - pendingBytesOf(bytes, length))
-            return Utf8Made.Checked(Utf8Bytes(bytes, checker.proof()))
-        }
-
-        /** How many bytes open the character the end cuts off, for the offset a cut-off end reports. */
-        private fun pendingBytesOf(
-            bytes: ReadBuffer,
-            length: Int,
-        ): Int = (Utf8Window.validate(bytes, bytes.position(), length) as Utf8Progress.Valid).pendingBytes
+        public fun check(bytes: ReadBuffer): Utf8Made =
+            when (val made = Utf8Checked.of(bytes, bytes.position(), bytes.remaining())) {
+                is Utf8Check.Valid -> Utf8Made.Checked(Utf8Bytes(bytes, made.proof))
+                is Utf8Check.Malformed -> Utf8Made.Malformed(made.at)
+                is Utf8Check.Incomplete -> Utf8Made.Malformed(made.at)
+            }
     }
 }
 

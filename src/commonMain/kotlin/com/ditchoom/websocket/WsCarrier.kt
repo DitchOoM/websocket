@@ -5,6 +5,7 @@ import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.Utf8
+import com.ditchoom.buffer.Utf8Checked
 import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.pool.ByteSegments
@@ -95,11 +96,11 @@ internal class WsCarrier(
     private var msgCompressed = false
     private var msgBytes = 0L
     private var curKind = WsKind.Binary
-    private val utf8 = Utf8Check()
+    private val utf8 = PieceChecker()
 
     // Text is checked as UTF-8 unless the app tolerates InvalidUtf8: then the check is skipped, nothing is inspected or reported.
     private val checksText = !request.peer.tolerance.allows(WsViolation.InvalidUtf8)
-    private val reasonUtf8 = Utf8Check()
+    private val reasonUtf8 = PieceChecker()
     private var pending: Growable? = null
     private var aboveWants = A_MORE
 
@@ -145,6 +146,8 @@ internal class WsCarrier(
     override val receiving: WsKind get() = curKind
 
     override val textCheck: WsTextCheck get() = if (checksText) WsTextCheck.Checked else WsTextCheck.Tolerated
+
+    override val textProof: Utf8Checked get() = if (checksText && curKind == WsKind.Text) utf8.proof else Utf8Checked.Empty
 
     override fun pause() {
         paused = Pause.Reader

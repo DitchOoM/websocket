@@ -2,6 +2,7 @@
 
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.Utf8Checked
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteCount
 import com.ditchoom.buffer.ReadBuffer
@@ -259,7 +260,7 @@ internal class WsClient(
             // is exposed by type: WsMessage.utf8() and ReceivedMessage.textCheck. A second check here would walk the piece twice.
             inbox.textCheck = ws.textCheck
             val kept = if (n == 0) EMPTY_PIECE else handleOf(input.keep(n))
-            inbox.offer(ws.receiving, kept, boundary, ws.wake)
+            inbox.offer(ws.receiving, kept, boundary, ws.wake, if (boundary == Boundary.End) ws.textProof else Utf8Checked.Empty)
             return Want.More
         }
 

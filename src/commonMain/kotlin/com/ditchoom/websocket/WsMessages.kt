@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.buffer.Utf8Checked
 import com.ditchoom.outcome.End
 import com.ditchoom.sansio.LaneWake
 
@@ -16,6 +17,13 @@ public interface WsMessages {
      * offered (RFC 6455 §8.1; the connection failed with 1007 otherwise), [WsTextCheck.Tolerated] when the application waived it.
      */
     public val textCheck: WsTextCheck
+
+    /**
+     * The buffer library's proof for the text message whose last piece is being offered ([Mark.EndOfMessage]): its whole length, checked
+     * by the validator as the pieces arrived. [Utf8Checked.Empty] when this carrier checked nothing (a tolerated check, or a page's own
+     * WebSocket): a reader that finds the proof does not cover the bytes checks them itself.
+     */
+    public val textProof: Utf8Checked get() = Utf8Checked.Empty
 
     /**
      * The link's lane wake. A machine that [pause]d because its reader had not finished with the last piece calls it when the reader
