@@ -143,6 +143,8 @@ internal class WsCarrier(
 
     override val receiving: WsKind get() = curKind
 
+    override val textCheck: WsTextCheck get() = if (checksText) WsTextCheck.Checked else WsTextCheck.Tolerated
+
     override fun pause() {
         paused = Pause.Reader
         aboveWants = A_HOLD

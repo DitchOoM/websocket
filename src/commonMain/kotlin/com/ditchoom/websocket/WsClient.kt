@@ -3,7 +3,9 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.ByteCount
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.buffer.pool.RunRelease
@@ -122,10 +124,41 @@ internal class WsClient(
         return outcome
     }
 
+    /** [bytes] as a message of [kind]; text is checked here (RFC 6455 §5.6) unless it is [Utf8Bytes], whose type says it was. */
     suspend fun send(
         bytes: ReadBuffer,
         kind: WsKind,
-    ): Outcome<Unit> = submit(SendOp(this, kind, bytes))
+    ): Outcome<Unit> {
+        if (kind == WsKind.Text) {
+            when (val made = Utf8Bytes.check(bytes)) {
+                is Utf8Made.Malformed -> return Outcome.failed(WsTextRefused.Malformed(made.at))
+                is Utf8Made.Checked -> Unit
+            }
+        }
+        return submit(SendOp(this, kind, bytes))
+    }
+
+    /** Already-checked text: no second pass over the bytes. */
+    suspend fun send(utf8: Utf8Bytes): Outcome<Unit> = submit(SendOp(this, WsKind.Text, utf8.bytes))
+
+    /** [write] puts the text straight into the buffer the carrier will frame, [size] bytes of room; what it wrote is checked, then sent as text. */
+    suspend fun sendText(
+        size: ByteCount,
+        write: (WriteBuffer) -> Unit,
+    ): Outcome<Unit> {
+        val body = link.memory.allocate(size)
+        try {
+            write(body)
+            body.resetForRead()
+            when (val made = Utf8Bytes.check(body)) {
+                is Utf8Made.Malformed -> return Outcome.failed(WsTextRefused.Malformed(made.at))
+                is Utf8Made.Checked -> Unit
+            }
+            return submit(SendOp(this, WsKind.Text, body))
+        } finally {
+            body.freeNativeMemory()
+        }
+    }
 
     private suspend fun submit(op: SendOp): Outcome<Unit> =
         session.reserve(
@@ -218,8 +251,10 @@ internal class WsClient(
                 return Want.More
             }
             val boundary = if (mark == Mark.EndOfMessage) Boundary.End else Boundary.More
-            // SEAM(utf8-per-piece): per-piece text validation goes here, on the first and every later piece of a Text message (the
-            // pending owner decision). Nothing is checked at this layer today; the carrier below checks text as it parses frames.
+            // Text is already checked: the carrier below validated this piece in place (Utf8Window.validate, a split character carried in
+            // its state) before offering it, and failed the connection with 1007 had a byte been bad (RFC 6455 §5.6, §8.1). The proof
+            // is exposed by type: WsMessage.utf8() and ReceivedMessage.textCheck. A second check here would walk the piece twice.
+            inbox.textCheck = ws.textCheck
             val kept = if (n == 0) EMPTY_PIECE else handleOf(input.keep(n))
             inbox.offer(ws.receiving, kept, boundary, ws.wake)
             return Want.More

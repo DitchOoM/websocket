@@ -1,6 +1,8 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.ByteCount
+import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.KiB
 import com.ditchoom.buffer.ReadBuffer
@@ -70,11 +72,27 @@ public class WebSocket internal constructor(
     /** Sends [text] as one text message. Ok once the carrier holds it (not once it is on the wire). */
     public suspend fun send(text: String): Outcome<Unit> = client.send(text)
 
-    /** Sends [bytes] (position to limit) as one message of [kind]; the bytes are copied before this returns. */
+    /**
+     * Sends [bytes] (position to limit) as one message of [kind]; the bytes are copied before this returns. Text is checked as UTF-8
+     * first (RFC 6455 §5.6; a peer fails the connection on bad text, §8.1): [WsTextRefused.Malformed] and nothing sent when it is not.
+     */
     public suspend fun send(
         bytes: ReadBuffer,
         kind: WsKind,
     ): Outcome<Unit> = client.send(bytes, kind)
+
+    /** Sends [utf8], bytes already checked by their type, as one text message: no second check. */
+    public suspend fun send(utf8: Utf8Bytes): Outcome<Unit> = client.send(utf8)
+
+    /**
+     * Sends text an encoder writes straight into the outgoing buffer: [write] gets a buffer of [size] bytes of room, no String between.
+     * What it wrote is checked once as UTF-8 (the encoder's output is not proven by type), then sent as one text message; malformed
+     * output is [WsTextRefused.Malformed] and nothing is sent. The buffer is [write]'s only for the call.
+     */
+    public suspend fun sendText(
+        size: ByteCount,
+        write: (WriteBuffer) -> Unit,
+    ): Outcome<Unit> = client.sendText(size, write)
 
     /**
      * Closes in order (RFC 6455 §5.5.1, §7.1.2): sends a close frame with [code] and [reason], waits for the peer's close
@@ -197,8 +215,15 @@ public interface WsMessage {
     /** The payload, position to limit. */
     public val bytes: ReadBuffer
 
-    /** The payload decoded as UTF-8; each call decodes again. */
+    /** The payload decoded as UTF-8, by one decode; each call decodes again. A text message was checked once as it arrived. */
     public fun text(): String
+
+    /**
+     * A text message's payload as [Utf8Bytes], the proof that its bytes are well-formed UTF-8 (a parser or codec that takes the type
+     * skips its own check): no copy, no String. [WsTextBytes.Unchecked] for a binary message, or for text whose check the application
+     * tolerated.
+     */
+    public fun utf8(): WsTextBytes
 }
 
 /** A [Transport] that stacks [carrier] on [below]: no I/O, one pump, [below]'s clock. */

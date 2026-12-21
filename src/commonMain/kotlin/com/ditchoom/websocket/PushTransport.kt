@@ -166,6 +166,10 @@ private class KindLayer(
     lateinit var above: Machine
 
     override var receiving: WsKind = WsKind.Binary
+
+    // The page's WebSocket fails a connection that sends invalid UTF-8 in text (RFC 6455 §8.1, in the browser's own client).
+    override val textCheck: WsTextCheck get() = WsTextCheck.Checked
+
     var sendKind: WsKind = initial
         private set
     var closeCode: Int = 1000

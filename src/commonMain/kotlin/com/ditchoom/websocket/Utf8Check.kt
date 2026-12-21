@@ -1,77 +1,39 @@
+@file:OptIn(com.ditchoom.buffer.InternalBufferApi::class)
+
 package com.ditchoom.websocket
 
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.Utf8Progress
+import com.ditchoom.buffer.Utf8Window
 
 /**
- * Resumable UTF-8 validation (RFC 3629): bytes are checked as they arrive, across frames and inflate chunks, so invalid
- * text fails at the first bad byte (RFC 6455 §8.1, Autobahn 6.4 fail-fast) and nothing is decoded. Rejects overlongs,
- * surrogates and code points past U+10FFFF. No allocation.
+ * Resumable UTF-8 validation (RFC 3629; RFC 6455 §8.1 requires it of every text message, §5.6 names the type): bytes are
+ * checked in place as each piece arrives, across frames and inflate chunks, so invalid text fails at the piece that holds the
+ * first bad byte (Autobahn 6.4 fail-fast) and nothing is decoded. Rejects overlongs, surrogates and code points past U+10FFFF.
+ * The check is the buffer library's [Utf8Window.validate]; a code point split across pieces is carried as its [Utf8Progress.Valid]
+ * state, one of a fixed set of shared instances. No allocation.
  */
 internal class Utf8Check {
-    /** Continuation bytes still owed by the sequence in progress. */
-    private var need = 0
-
-    /** The range the next continuation byte must fall in (narrower right after E0, ED, F0, F4). */
-    private var lo = 0x80
-    private var hi = 0xBF
+    private var state: Utf8Progress.Valid = Utf8Progress.Valid.Start
 
     /** Whether no sequence is open: a message may end here. */
-    val atBoundary: Boolean get() = need == 0
+    val atBoundary: Boolean get() = state.isBoundary
 
     fun reset() {
-        need = 0
-        lo = 0x80
-        hi = 0xBF
+        state = Utf8Progress.Valid.Start
     }
 
-    /** Checks `[from, to)` of [bytes] (absolute indices; position and limit untouched). False at the first bad byte. */
+    /** Checks `[from, to)` of [bytes] (absolute indices; position and limit untouched). False at the piece with the first bad byte. */
     fun check(
         bytes: ReadBuffer,
         from: Int,
         to: Int,
-    ): Boolean {
-        var i = from
-        while (i < to) {
-            if (need == 0) {
-                // ASCII runs, eight at a time.
-                while (i + 8 <= to && bytes.getLong(i) and ASCII_MASK == 0L) i += 8
-                if (i == to) return true
-                val b = bytes[i].toInt() and 0xFF
-                i++
-                if (b < 0x80) continue
-                when (b) {
-                    in 0xC2..0xDF -> open(1, 0x80, 0xBF)
-                    0xE0 -> open(2, 0xA0, 0xBF)
-                    in 0xE1..0xEC, 0xEE, 0xEF -> open(2, 0x80, 0xBF)
-                    0xED -> open(2, 0x80, 0x9F)
-                    0xF0 -> open(3, 0x90, 0xBF)
-                    in 0xF1..0xF3 -> open(3, 0x80, 0xBF)
-                    0xF4 -> open(3, 0x80, 0x8F)
-                    else -> return false
-                }
-            } else {
-                val b = bytes[i].toInt() and 0xFF
-                i++
-                if (b < lo || b > hi) return false
-                need--
-                lo = 0x80
-                hi = 0xBF
+    ): Boolean =
+        when (val progress = Utf8Window.validate(bytes, from, to - from, state)) {
+            is Utf8Progress.Valid -> {
+                state = progress
+                true
             }
+            is Utf8Progress.Malformed -> false
         }
-        return true
-    }
-
-    private fun open(
-        continuations: Int,
-        low: Int,
-        high: Int,
-    ) {
-        need = continuations
-        lo = low
-        hi = high
-    }
-
-    private companion object {
-        const val ASCII_MASK: Long = -0x7f7f7f7f7f7f7f80L // 0x8080808080808080
-    }
 }

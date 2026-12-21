@@ -8,7 +8,9 @@ import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.buffer.pool.byteSegmentsOf
+import com.ditchoom.buffer.Utf8
 import com.ditchoom.buffer.readString
+import com.ditchoom.buffer.readText
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Limit
 import com.ditchoom.outcome.Outcome
@@ -85,6 +87,9 @@ internal class Inbox(
     private var lane: LaneWake = NoLane
 
     // ── the reader's place in the stream ─────────────────────────────────────────────────────────────────────────
+
+    /** Whether the text pieces offered were checked by the carrier; set by the lane before the first piece, read by the reader after it. */
+    var textCheck: WsTextCheck = WsTextCheck.Checked
 
     private enum class Where { Between, InMessage }
 
@@ -169,6 +174,7 @@ internal class Inbox(
         if (!openMessage()) return false
         if (pieceOver(heldBytes.remaining())) return false
         message.kind = heldKind
+        message.check = textCheck
         if (heldBoundary == Boundary.End) {
             // One piece, the common message: lent in place, no copy.
             message.bytes = heldBytes
@@ -393,10 +399,16 @@ internal class Inbox(
     private class Message : WsMessage {
         override var kind: WsKind = WsKind.Binary
         override var bytes: ReadBuffer = ReadBuffer.EMPTY_BUFFER
+        var check: WsTextCheck = WsTextCheck.Checked
 
         override fun text(): String {
             val view = bytes.slice()
-            return view.readString(view.remaining())
+            // A text message is one decode: its bytes were checked (or the application waived the check), so the lenient decode has
+            // nothing to reject and no second validation. A binary message keeps the strict read.
+            return if (kind == WsKind.Text) view.readText(view.remaining(), Utf8.Lenient) else view.readString(view.remaining())
         }
+
+        override fun utf8(): WsTextBytes =
+            if (kind == WsKind.Text && check === WsTextCheck.Checked) WsTextBytes.Checked(Utf8Bytes(bytes)) else WsTextBytes.Unchecked
     }
 }

@@ -12,6 +12,12 @@ public interface WsMessages {
     public val receiving: WsKind
 
     /**
+     * Whether the text offered is checked: [WsTextCheck.Checked] when each piece of a text message was validated in place before it was
+     * offered (RFC 6455 §8.1; the connection failed with 1007 otherwise), [WsTextCheck.Tolerated] when the application waived it.
+     */
+    public val textCheck: WsTextCheck
+
+    /**
      * The link's lane wake. A machine that [pause]d because its reader had not finished with the last piece calls it when the reader
      * has: the lane then flushes, and the machine [resume]s there. Any thread.
      */

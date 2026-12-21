@@ -204,6 +204,13 @@ public class ReceivedMessage internal constructor(
     /** The message's type, text or binary. */
     public val kind: WsKind get() = if (scope == Scope.Lent) kindOf else throw WsLentAfterScope()
 
+    /**
+     * Whether the pieces of a text message are checked UTF-8: [WsTextCheck.Checked] means each piece was validated in place before it was
+     * lent (a character may still be split across two pieces, and the message ends on a boundary), so a byte parser can take the pieces
+     * without a check of its own.
+     */
+    public val textCheck: WsTextCheck get() = if (scope == Scope.Lent) inbox.textCheck else throw WsLentAfterScope()
+
     /** Whether [step], which [nextPieceNow] answered, says the call must be made again in its waiting form. */
     @PublishedApi
     internal fun isNotNow(step: Any): Boolean = step === NotNow

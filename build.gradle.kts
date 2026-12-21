@@ -23,7 +23,7 @@ project.version = getNextVersion(!isRunningOnGithub).toString()
 repositories {
     // Maven Local only for the unreleased sans-io line (socket's 5.0 alphas): nothing else resolves from it.
     mavenLocal {
-        content { includeVersionByRegex("com\\.ditchoom", ".*", ".*(-local|-a[67]local.*|-segpass-SNAPSHOT)") }
+        content { includeVersionByRegex("com\\.ditchoom", ".*", ".*(-local|-a[67]local.*|-segpass-SNAPSHOT|-utf8v-SNAPSHOT)") }
     }
     mavenCentral()
     google()
