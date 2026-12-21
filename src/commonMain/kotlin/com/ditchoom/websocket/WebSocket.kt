@@ -1,13 +1,13 @@
 package com.ditchoom.websocket
 
-import com.ditchoom.io.message.MessageEnd
-import com.ditchoom.io.message.MessageLimit
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteCount
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.KiB
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.buffer.WriteBuffer
+import com.ditchoom.io.message.MessageEnd
+import com.ditchoom.io.message.MessageLimit
 import com.ditchoom.outcome.CodeDecoder
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Failure
@@ -32,7 +32,7 @@ import kotlin.random.Random
  * at a time is received ([readEach] / [read]); any number of senders may [send] at once.
  *
  * ```
- * WebSocket.connect(ClientSocket.transport("echo.example.com", 80, TransportConfig.Default), WsRequest("echo.example.com", "/")) { ws ->
+ * WebSocket.connect(TcpConnection.transport(Dial("echo.example.com", 80), TransportConfig.Default), WsRequest("echo.example.com", "/")) { ws ->
  *     ws.send("hello")
  *     ws.read { it.text() }.fold({ println(it) }, { println("ended: $it") })
  * }

@@ -2,7 +2,6 @@
 
 package com.ditchoom.websocket
 
-import com.ditchoom.io.message.Boundary
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteCount
 import com.ditchoom.buffer.ReadBuffer
@@ -16,6 +15,7 @@ import com.ditchoom.buffer.pool.byteSegmentsOfRun
 import com.ditchoom.buffer.pool.handleOf
 import com.ditchoom.buffer.readText
 import com.ditchoom.buffer.writeText
+import com.ditchoom.io.message.Boundary
 import com.ditchoom.outcome.Busy
 import com.ditchoom.outcome.BusyKind
 import com.ditchoom.outcome.End

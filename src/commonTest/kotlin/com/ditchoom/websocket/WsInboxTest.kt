@@ -1,8 +1,8 @@
 package com.ditchoom.websocket
 
-import com.ditchoom.io.message.Boundary
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.managed
+import com.ditchoom.io.message.Boundary
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Failure
 import com.ditchoom.outcome.Outcome

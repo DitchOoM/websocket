@@ -1,8 +1,10 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.address.Dial
 import com.ditchoom.sansio.Limits
+import com.ditchoom.tcp.TcpConnection
+import com.ditchoom.tcp.TcpOptions
 import com.ditchoom.tcp.transport
-import com.ditchoom.transport.ClientSocket
 import com.ditchoom.transport.TransportConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -26,7 +28,7 @@ class AutobahnClientTest {
     private val host = System.getenv("AUTOBAHN_HOST") ?: "::1"
     private val reset = System.getenv("AUTOBAHN_TAKEOVER") == "reset"
     private val agent = System.getenv("AUTOBAHN_AGENT") ?: if (reset) "$AGENT-reset" else AGENT
-    private val transport = ClientSocket.transport(host, 9001, TransportConfig.Default.withNoDelay())
+    private val transport = TcpConnection.transport(Dial(host, 9001), TransportConfig.Default, options = TcpOptions.Default.withNoDelay())
     private val compression =
         if (reset) PerMessageDeflate.Default.withClient(Takeover.Reset).withServer(Takeover.Reset) else PerMessageDeflate.Default
     private val hostField = if (':' in host) "[$host]:9001" else "$host:9001"

@@ -47,7 +47,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * A reconnecting session over `WebSocket.over(ClientSocket.transport(host, port, config.withNetworkMonitor()), request)` redials when the network comes
+ * A reconnecting session over `WebSocket.over(TcpConnection.transport(Dial(host, port), config.withNetworkMonitor()), request)` redials when the network comes
  * back or changes, not when its backoff says: the WebSocket rung must pass `idle` to the rung below it, or the monitor
  * placed there is never heard. In virtual time, a [ScriptedNetworkMonitor] playing the network, no sockets.
  */
