@@ -370,4 +370,3 @@ internal class OneMachine(
 
     override fun verdict(end: com.ditchoom.outcome.Failure): com.ditchoom.outcome.Failure = end
 }
-}
