@@ -29,6 +29,22 @@ jobs:
     with:
       version: ${{ needs.build-linux.outputs.version }}
 
+  script-tests:
+    name: "Script tests"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Run .github/scripts/tests/*.test.sh
+        run: |
+          for t in .github/scripts/tests/*.test.sh; do
+            echo "::group::$t"
+            bash "$t"
+            echo "::endgroup::"
+          done
+
   docs:
     name: "Validate Docs Generation"
     runs-on: macos-latest
