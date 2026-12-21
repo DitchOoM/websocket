@@ -83,7 +83,7 @@ internal class Inbox(
     // The buffer library's proof for the message a piece ends: a non-null field of a value class is a plain Int, where an array of the
     // class would box each, so each slot is an object that was allocated once and holds the Int.
     private class ProofSlot {
-        @JvmField var proof: Utf8Checked = Utf8Checked.Empty
+        var proof: Utf8Checked = Utf8Checked.Empty
     }
 
     private val proofs = Array(capacity) { ProofSlot() }

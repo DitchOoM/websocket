@@ -468,10 +468,15 @@ public abstract interface class com/ditchoom/websocket/WsMessages {
 	public abstract fun closeWith-FXMaoXs (ILjava/lang/String;)V
 	public abstract fun getReceiving-ut0NA7o ()I
 	public abstract fun getTextCheck ()Lcom/ditchoom/websocket/WsTextCheck;
+	public fun getTextProof-BiXhbnA ()I
 	public abstract fun getWake ()Lcom/ditchoom/sansio/LaneWake;
 	public abstract fun pause ()V
 	public abstract fun resume ()V
 	public abstract fun sending-Bv-AQY8 (I)V
+}
+
+public final class com/ditchoom/websocket/WsMessages$DefaultImpls {
+	public static fun getTextProof-BiXhbnA (Lcom/ditchoom/websocket/WsMessages;)I
 }
 
 public final class com/ditchoom/websocket/WsPiece {
