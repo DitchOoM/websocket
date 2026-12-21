@@ -348,6 +348,17 @@ class PushTransportTest {
                 assertEquals(WsKind.Binary to 0, ws.read { it.kind to it.bytes.remaining() }.message())
             }
         }
+
+    @Test
+    fun aNonEmptyTextMessageIsDeliveredOnTheStandardDispatcher() =
+        runTest {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                runCurrent()
+                connector.text("x")
+                assertEquals(WsKind.Text to "x", ws.read { it.kind to it.text() }.message())
+            }
+        }
 }
 
 /** A machine that writes each queued packet as one marked unit and records each inbound message. */
