@@ -273,7 +273,12 @@ class WsTextTest {
     fun emptyMessagesBetweenOthersKeepTheirOrder() =
         runTest(UnconfinedTestDispatcher()) {
             delivers(
-                listOf(serverFrame(1, "a".encodeToByteArray()), serverFrame(1, ByteArray(0)), serverFrame(2, ByteArray(0)), serverFrame(1, "b".encodeToByteArray())),
+                listOf(
+                    serverFrame(1, "a".encodeToByteArray()),
+                    serverFrame(1, ByteArray(0)),
+                    serverFrame(2, ByteArray(0)),
+                    serverFrame(1, "b".encodeToByteArray()),
+                ),
                 listOf(
                     WsKind.Text to listOf('a'.code.toByte()),
                     WsKind.Text to emptyList(),
@@ -307,8 +312,18 @@ class WsTextTest {
     fun emptyMessagesArrivingTogetherAreAllDelivered() =
         runTest(UnconfinedTestDispatcher()) {
             delivers(
-                listOf(serverFrame(1, ByteArray(0)), serverFrame(2, ByteArray(0)), serverFrame(1, ByteArray(0)), serverFrame(2, byteArrayOf(3))),
-                listOf(WsKind.Text to emptyList(), WsKind.Binary to emptyList(), WsKind.Text to emptyList(), WsKind.Binary to listOf<Byte>(3)),
+                listOf(
+                    serverFrame(1, ByteArray(0)),
+                    serverFrame(2, ByteArray(0)),
+                    serverFrame(1, ByteArray(0)),
+                    serverFrame(2, byteArrayOf(3)),
+                ),
+                listOf(
+                    WsKind.Text to emptyList(),
+                    WsKind.Binary to emptyList(),
+                    WsKind.Text to emptyList(),
+                    WsKind.Binary to listOf<Byte>(3),
+                ),
             )
         }
 
