@@ -54,17 +54,16 @@ mkdir -p "$REPORTS/clients"
 
 # Flags mirror build.gradle.kts AutobahnDockerTask (proven config): 8G memory for the compression
 # cases, image default CMD runs `wstest -m fuzzingserver -s /config/fuzzingserver.json`.
-# Apple `container` cannot pick a host port: ask the OS for a free one and publish exactly that.
-# Docker / podman: `-p 9001` publishes the container's 9001 on a random free host port.
-if [ "$RUNTIME" = container ]; then
-  PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("", 0)); print(s.getsockname()[1])')
-  PUBLISH="$PORT:9001"
-else
-  PUBLISH="9001"
-fi
+# The fuzzingserver answers HTTP 400 to any handshake whose Host header port differs from the port
+# in its spec's `url`, so a runtime-chosen host port would be refused. Pick a free port here and use
+# the SAME number inside and outside the container: generate a spec with it and publish PORT:PORT.
+PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("", 0)); print(s.getsockname()[1])')
+CONFIG_DIR="$REPORTS/config"
+mkdir -p "$CONFIG_DIR"
+sed "s#ws://127.0.0.1:9001#ws://127.0.0.1:$PORT#" .docker/config/fuzzingserver.json > "$CONFIG_DIR/fuzzingserver.json"
 RUN_ARGS=(run -d --rm --name "$CONTAINER"
-  -p "$PUBLISH"
-  -v "$PWD/.docker/config:/config"
+  -p "$PORT:$PORT"
+  -v "$CONFIG_DIR:/config"
   -v "$REPORTS:/reports")
 
 case "$RUNTIME" in
@@ -86,11 +85,7 @@ esac
 
 "$RUNTIME" "${RUN_ARGS[@]}" "$AUTOBAHN_IMAGE"
 
-if [ "$RUNTIME" != container ]; then
-  # `docker port` prints e.g. "0.0.0.0:49153" (and "[::]:49153"): take the first line's port.
-  PORT=$("$RUNTIME" port "$CONTAINER" 9001/tcp | head -n1 | sed 's/.*://')
-fi
-echo "fuzzingserver container $CONTAINER published on host port $PORT"
+echo "fuzzingserver container $CONTAINER listening on host port $PORT"
 
 container_running() {
   case "$RUNTIME" in

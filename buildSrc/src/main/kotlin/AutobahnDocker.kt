@@ -115,8 +115,7 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
 
         // 3. Start fresh container
         println("Starting Autobahn fuzzing server...")
-        println("  config: ${parameters.projectDir.absolutePath}/.docker/config:/config")
-        println("  reports: $reportsDir:/reports")
+                println("  reports: $reportsDir:/reports")
 
         // Start the container in detached mode with memory limits, mirroring
         // .github/scripts/start_fuzzingserver.sh: the PyPy-based crossbario image keeps the
@@ -132,15 +131,22 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
             } else {
                 listOf("--memory=$memory", "--memory-swap=$memorySwap")
             }
-        // Let the runtime choose a free host port (`-p 9001` publishes the container's 9001 on a random
-        // one) and read it back with `<runtime> port`. Apple `container` cannot pick one, so for it
-        // we ask the OS for a free port and publish exactly that.
-        val publish = if (runtime == "container") "${freePort()}:9001" else "9001"
+        // The fuzzingserver rejects any handshake whose Host header port differs from the port in its
+        // spec's `url` ("port N in HTTP Host header does not match server listening port", HTTP 400),
+        // so a runtime-chosen host port that differs from the container's would be refused. Pick a
+        // free port up front and use that same number on both sides: write a spec with it and
+        // publish port:port.
+        val port = freePort()
+        val configDir = File(parameters.projectDir, "build/autobahn/config")
+        configDir.mkdirs()
+        File(parameters.projectDir, ".docker/config/fuzzingserver.json").readText()
+            .replace("ws://127.0.0.1:9001", "ws://127.0.0.1:$port")
+            .let { File(configDir, "fuzzingserver.json").writeText(it) }
         val process = ProcessBuilder(
             listOf(runtime, "run", "-d", "--rm") + memoryArgs + listOf(
-                "-v", "${parameters.projectDir.absolutePath}/.docker/config:/config",
+                "-v", "${configDir.absolutePath}:/config",
                 "-v", "$reportsDir:/reports",
-                "-p", publish,
+                "-p", "$port:$port",
                 "--name", containerName,
                 image
             )
@@ -152,12 +158,6 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
         if (exitCode != 0) {
             val output = process.inputStream.bufferedReader().readText()
             println("Warning: Docker container may have failed to start: $output")
-        }
-
-        val port = if (runtime == "container") {
-            publish.substringBefore(':').toInt()
-        } else {
-            publishedPort(runtime, containerName)
         }
 
         // Wait until wstest SERVES (the runtime's port proxy binds the host port before the server
@@ -174,15 +174,6 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
     }
 
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
-
-    /** Host port the runtime published for the container's 9001 (`docker port` prints `0.0.0.0:49153`). */
-    private fun publishedPort(runtime: String, container: String): Int {
-        val p = ProcessBuilder(runtime, "port", container, "9001/tcp").redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        p.waitFor()
-        return out.lineSequence().firstOrNull { it.isNotBlank() }?.substringAfterLast(':')?.trim()?.toIntOrNull()
-            ?: throw RuntimeException("Could not read the published port of $container: $out")
-    }
 
     private fun isContainerRunning(runtime: String, container: String): Boolean {
         val args = if (runtime == "container") listOf(runtime, "list") else listOf(runtime, "ps", "--format", "{{.Names}}")
