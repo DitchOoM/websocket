@@ -63,7 +63,7 @@ class WebSocketClientTest {
                         assertEquals(Outcome.Ok, ws.send("hello"))
                         val echoed = ws.read { it.text() }
                         val text = echoed.fold({ it }, { error("ended: $it") })
-                        text to ws.close(WsCloseCode.Normal, "done")
+                        text to ws.closeEnd(SendableCloseCode.Normal, "done")
                     }
                 }
             val h = transport.open()

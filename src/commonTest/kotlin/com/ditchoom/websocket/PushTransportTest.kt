@@ -92,12 +92,12 @@ class PushTransportTest {
         connector: PushConnector,
         limits: Limits = Limits.Default,
         request: WsRequest = this.request,
-    ) = PushTransport(connector, request, WsCloseCode.Decoder, limits, { it == 1000 || it in 3000..4999 }, BufferFactory.managed())
+    ) = PushTransport(connector, request, WsCloseCode.Decoder, limits, BufferFactory.managed())
 
     private fun client(
         connector: PushConnector,
         limits: Limits = Limits.Default,
-    ) = WsClient(transport(connector, limits), request.closeWithin, limits) { it == 1000 || it in 3000..4999 }
+    ) = WsClient(transport(connector, limits), request.closeWithin, limits) { it.raw == 1000 || it.raw in 3000..4999 }
 
     @Test
     fun textAndBinaryKeepTheirKindInBothDirections() =
@@ -149,9 +149,9 @@ class PushTransportTest {
                 }
             val connector = FakeConnector()
             val limits = Limits.Default
-            val transport = PushTransport(connector, request, WsCloseCode.Decoder, limits, { it == 1000 || it in 3000..4999 }, memory)
+            val transport = PushTransport(connector, request, WsCloseCode.Decoder, limits, memory)
             assertTrue(transport.memory === memory)
-            WsClient(transport, request.closeWithin, limits) { it == 1000 || it in 3000..4999 }.use { ws ->
+            WsClient(transport, request.closeWithin, limits) { it.raw == 1000 || it.raw in 3000..4999 }.use { ws ->
                 ws.send("out")
                 // Past the staging buffer: made whole, from the same memory.
                 ws.send(ByteArray(64 * 1024 + 1).buffer(), WsKind.Binary)
@@ -183,7 +183,7 @@ class PushTransportTest {
             val connector = FakeConnector()
             client(connector).use { ws ->
                 var ended: End? = null
-                val closing = launch { ended = ws.close(WsCloseCode.Normal, "done") }
+                val closing = launch { ended = ws.closeEnd(SendableCloseCode.Normal, "done") }
                 assertEquals(listOf(1000 to "done"), connector.link.closes)
                 connector.listener.closed(1000, "done")
                 closing.join()
@@ -196,7 +196,7 @@ class PushTransportTest {
         runTest(UnconfinedTestDispatcher()) {
             val connector = FakeConnector()
             client(connector).use { ws ->
-                assertFailsWith<UnsendableCloseCode> { ws.close(WsCloseCode.GoingAway, "") }
+                assertIs<WsClose.NotSendableHere>(ws.close(SendableCloseCode.GoingAway, CloseReason.None))
                 assertTrue(connector.link.closes.isEmpty())
             }
         }

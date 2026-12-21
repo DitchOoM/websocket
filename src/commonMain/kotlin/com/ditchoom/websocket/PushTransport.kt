@@ -65,7 +65,6 @@ internal class PushTransport(
     private val request: WsRequest,
     private val codes: CodeDecoder,
     private val limits: Limits,
-    private val sendable: (Int) -> Boolean,
     /** What this link stages its sends and keeps its messages in. The caller chooses; there is no default. */
     override val memory: BufferFactory,
 ) : com.ditchoom.sansio.Transport {
@@ -82,7 +81,7 @@ internal class PushTransport(
             }
         return when (up) {
             PushOpen.Refused -> WsDialFailure.Refused
-            is PushOpen.Up -> PushLane(session, up.link, events, held, request, codes, limits, sendable, memory).run()
+            is PushOpen.Up -> PushLane(session, up.link, events, held, request, codes, limits, memory).run()
         }
     }
 
@@ -161,7 +160,6 @@ internal object PushClock : Clock {
 /** The layer the session's machine finds the [WsMessages] capability on: it passes everything through. */
 private class KindLayer(
     initial: WsKind,
-    private val sendable: (Int) -> Boolean,
 ) : Machine,
     WsMessages {
     lateinit var above: Machine
@@ -179,12 +177,11 @@ private class KindLayer(
     }
 
     override fun closeWith(
-        code: Int,
-        reason: String,
+        code: SendableCloseCode,
+        reason: CloseReason,
     ) {
-        if (!sendable(code)) throw UnsendableCloseCode(code)
-        closeCode = code
-        closeReason = truncateUtf8(reason, MAX_REASON_BYTES)
+        closeCode = code.raw
+        closeReason = reason.text
     }
 
     override fun onBytes(
@@ -202,11 +199,6 @@ private class KindLayer(
         end: Failure,
         now: Nanos,
     ) = above.onEnd(end, now)
-
-    private companion object {
-        /** A close frame's reason: 125 bytes of control payload less the 2-byte code. */
-        const val MAX_REASON_BYTES = 123
-    }
 }
 
 /** The lane's life: open, our close sent, or over with its end. */
@@ -259,10 +251,9 @@ private class PushLane(
     private val request: WsRequest,
     private val codes: CodeDecoder,
     private val limits: Limits,
-    sendable: (Int) -> Boolean,
     private val memory: BufferFactory,
 ) {
-    private val layer = KindLayer(request.kind, sendable)
+    private val layer = KindLayer(request.kind)
     private val wake = LaneWake { events.trySend(Event.Wake) }
     private val pending = ArrayDeque<Event.Message>()
     private val staging: PlatformBuffer = memory.allocate(STAGING_BYTES.bytes)

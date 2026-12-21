@@ -61,14 +61,14 @@ import kotlin.time.Duration
 /**
  * The app-facing client: a [Session] whose machine hands whole messages up and links sends down, run on [link], a
  * transport that offers the [WsMessages] capability (the WebSocket carrier over a socket, or the browser's own
- * WebSocket). [closeWithin] bounds the orderly close; [sendable] says which close codes [link] can send. No reconnect:
+ * WebSocket). [closeWithin] bounds the orderly close; [sendable] says which close codes [link] can send (a page's WebSocket sends only 1000 and 3000–4999). No reconnect:
  * one connection, one end.
  */
 internal class WsClient(
     private val link: Transport,
     private val closeWithin: Duration,
     limits: Limits,
-    private val sendable: (Int) -> Boolean = ::isSendableCloseCode,
+    private val sendable: (SendableCloseCode) -> Boolean = { true },
 ) : MachineFactory {
     val inbox = Inbox(limits.maxHeldMessages)
 
@@ -78,8 +78,8 @@ internal class WsClient(
     /** Sends recorded on the lane, taken by the machine's flush in order. Lane only. */
     private val owed = ArrayDeque<SendOp>()
     private var closeOwed = false
-    private var closeRaw = 1000
-    private var closeReason = ""
+    private var closeCode = SendableCloseCode.Normal
+    private var closeReason = CloseReason.None
     private var current: Top? = null
 
     suspend fun <R> use(block: suspend CoroutineScope.(WebSocket) -> R): R =
@@ -101,7 +101,7 @@ internal class WsClient(
             } finally {
                 withContext(NonCancellable) {
                     if (inbox.state.value is StreamState.Open) {
-                        closeAs(1000, "")
+                        closeAs(SendableCloseCode.Normal, CloseReason.None)
                         withTimeoutOrNull(closeWithin + closeWithin) { inbox.awaitEnd() }
                     }
                     session.close(closeWithin, EndCode.None)
@@ -143,20 +143,19 @@ internal class WsClient(
         )
 
     suspend fun close(
-        code: WireCode,
-        reason: String,
-    ): End {
-        val raw = code.wire.toInt()
-        if (!sendable(raw)) throw UnsendableCloseCode(raw)
-        closeAs(raw, reason)
-        return inbox.awaitEnd()
+        code: SendableCloseCode,
+        reason: CloseReason,
+    ): WsClose {
+        if (!sendable(code)) return WsClose.NotSendableHere(code)
+        closeAs(code, reason)
+        return WsClose.Ended(inbox.awaitEnd())
     }
 
     private fun closeAs(
-        raw: Int,
-        reason: String,
+        code: SendableCloseCode,
+        reason: CloseReason,
     ) {
-        val op = CloseOp(this, raw, reason)
+        val op = CloseOp(this, code, reason)
         session.reserve(op, full = { Unit }, ended = { Unit }, reserved = { seq -> session.submit(seq).let { } })
     }
 
@@ -176,12 +175,12 @@ internal class WsClient(
     }
 
     fun oweClose(
-        raw: Int,
-        reason: String,
+        code: SendableCloseCode,
+        reason: CloseReason,
     ) {
         if (closeOwed) return
         closeOwed = true
-        closeRaw = raw
+        closeCode = code
         closeReason = reason
     }
 
@@ -231,7 +230,7 @@ internal class WsClient(
             }
             if (closeOwed) {
                 finished = true
-                ws.closeWith(closeRaw, closeReason)
+                ws.closeWith(closeCode, closeReason)
                 out.cut(Mark.Finished)
             }
             return Next.Idle
@@ -269,10 +268,10 @@ internal class SendOp(
 /** The orderly close, recorded on the lane. */
 private class CloseOp(
     private val client: WsClient,
-    private val raw: Int,
-    private val reason: String,
+    private val code: SendableCloseCode,
+    private val reason: CloseReason,
 ) : Op() {
-    override fun run(now: Nanos) = client.oweClose(raw, reason)
+    override fun run(now: Nanos) = client.oweClose(code, reason)
 
     override fun settled(outcome: OpResult) = Unit
 

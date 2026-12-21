@@ -54,11 +54,11 @@ class WsCloseWhileReadingTest {
     }
 
     private val request = WsRequest("example.com", "/echo")
-    private val sendable = { code: Int -> code == 1000 || code in 3000..4999 }
+    private val sendable = { code: SendableCloseCode -> code.raw == 1000 || code.raw in 3000..4999 }
 
     private fun client(connector: Connector) =
         WsClient(
-            PushTransport(connector, request, WsCloseCode.Decoder, Limits.Default, sendable, BufferFactory.managed()),
+            PushTransport(connector, request, WsCloseCode.Decoder, Limits.Default, BufferFactory.managed()),
             request.closeWithin,
             Limits.Default,
             sendable,
@@ -72,7 +72,7 @@ class WsCloseWhileReadingTest {
             var closed: End? = null
             client(connector).use { ws ->
                 val reader = launch { read = ws.read { it.text() } }
-                val closer = launch { closed = ws.close(WsCloseCode.Normal, "done") }
+                val closer = launch { closed = ws.closeEnd(SendableCloseCode.Normal, "done") }
                 assertEquals(listOf(1000 to "done"), connector.link.closes)
                 connector.listener.closed(1000, "done")
                 assertTrue(closer.isCompleted, "close() never returned")
@@ -88,7 +88,7 @@ class WsCloseWhileReadingTest {
             val connector = Connector()
             var read: Outcome<String>? = null
             client(connector).use { ws ->
-                val closer = launch { ws.close(WsCloseCode.Normal, "") }
+                val closer = launch { ws.closeEnd(SendableCloseCode.Normal, "") }
                 val reader = launch { read = ws.read { it.text() } }
                 connector.listener.closed(1000, "")
                 assertTrue(closer.isCompleted && reader.isCompleted, "closer ${closer.isCompleted} reader ${reader.isCompleted}")
@@ -102,7 +102,7 @@ class WsCloseWhileReadingTest {
             val connector = Connector()
             client(connector).use { ws ->
                 val reader = launch { ws.read { it.text() } }
-                val closer = launch { ws.close(WsCloseCode.Normal, "") }
+                val closer = launch { ws.closeEnd(SendableCloseCode.Normal, "") }
                 connector.listener.closed(1006, "")
                 assertTrue(closer.isCompleted && reader.isCompleted, "closer ${closer.isCompleted} reader ${reader.isCompleted}")
             }
@@ -116,7 +116,7 @@ class WsCloseWhileReadingTest {
             client(connector).use { ws ->
                 val reader = launch { ws.read { it.text() } }
                 connector.listener.closed(4001, "bye")
-                val closer = launch { closed = ws.close(WsCloseCode.Normal, "") }
+                val closer = launch { closed = ws.closeEnd(SendableCloseCode.Normal, "") }
                 assertTrue(closer.isCompleted && reader.isCompleted)
             }
             assertIs<End.PeerClosed>(closed)
@@ -128,7 +128,7 @@ class WsCloseWhileReadingTest {
             val connector = Connector()
             client(connector).use { ws ->
                 val reader = launch { ws.read { it.text() } }
-                val closer = launch { ws.close(WsCloseCode.Normal, "") }
+                val closer = launch { ws.closeEnd(SendableCloseCode.Normal, "") }
                 reader.cancel()
                 connector.listener.closed(1000, "")
                 assertTrue(closer.isCompleted, "close() never returned")
@@ -141,7 +141,7 @@ class WsCloseWhileReadingTest {
             val connector = Connector()
             client(connector).use { ws ->
                 val reader = launch { ws.read { it.text() } }
-                val closer = launch { ws.close(WsCloseCode.Normal, "") }
+                val closer = launch { ws.closeEnd(SendableCloseCode.Normal, "") }
                 closer.cancel()
                 connector.listener.closed(1000, "")
                 assertTrue(reader.isCompleted, "the reader never woke")
@@ -153,8 +153,8 @@ class WsCloseWhileReadingTest {
         runTest(UnconfinedTestDispatcher()) {
             val connector = Connector()
             client(connector).use { ws ->
-                val first = launch { ws.close(WsCloseCode.Normal, "a") }
-                val second = launch { ws.close(WsCloseCode.Normal, "b") }
+                val first = launch { ws.closeEnd(SendableCloseCode.Normal, "a") }
+                val second = launch { ws.closeEnd(SendableCloseCode.Normal, "b") }
                 connector.listener.closed(1000, "a")
                 assertTrue(first.isCompleted && second.isCompleted, "first ${first.isCompleted} second ${second.isCompleted}")
             }
@@ -165,10 +165,10 @@ class WsCloseWhileReadingTest {
         runTest(UnconfinedTestDispatcher()) {
             val connector = Connector()
             val patient = WsRequest("example.com", "/echo").withCloseWithin(kotlin.time.Duration.INFINITE)
-            val transport = PushTransport(connector, patient, WsCloseCode.Decoder, Limits.Default, sendable, BufferFactory.managed())
+            val transport = PushTransport(connector, patient, WsCloseCode.Decoder, Limits.Default, BufferFactory.managed())
             var closed: End? = null
             WsClient(transport, patient.closeWithin, Limits.Default, sendable).use { ws ->
-                val closer = launch { closed = ws.close(WsCloseCode.Normal, "") }
+                val closer = launch { closed = ws.closeEnd(SendableCloseCode.Normal, "") }
                 assertTrue(!closer.isCompleted, "close() gave up at once: $closed")
                 connector.listener.closed(1000, "")
                 assertTrue(closer.isCompleted)

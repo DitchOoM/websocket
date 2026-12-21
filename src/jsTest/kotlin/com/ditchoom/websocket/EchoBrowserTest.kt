@@ -87,7 +87,7 @@ class EchoBrowserTest {
         page {
             val end =
                 WebSocket.connect(request("/echo"), BufferFactory.Default) { ws ->
-                    ws.close(WsCloseCode.of(4000), "because")
+                    ws.closeEnd((SendableCloseCode.of(4000) as SendableCloseCode.Made.Ok).code, "because")
                 }
             val closed = assertIs<End.WeClosed>(end, "$end")
             assertEquals(4000L, (closed.code as WireCode).wire)
@@ -120,7 +120,7 @@ class EchoBrowserTest {
     fun aCodeThePlatformCannotSendIsRefusedAtTheCall() =
         page {
             WebSocket.connect(request("/echo"), BufferFactory.Default) { ws ->
-                assertEquals(1001, assertFailsWith<UnsendableCloseCode> { ws.close(WsCloseCode.GoingAway, "") }.raw)
+                assertEquals(1001, assertIs<WsClose.NotSendableHere>(ws.close(SendableCloseCode.GoingAway, CloseReason.None)).code.raw)
             }
         }
 

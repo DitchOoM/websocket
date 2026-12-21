@@ -2,12 +2,12 @@ package com.ditchoom.websocket
 
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
+import com.ditchoom.buffer.KiB
 import com.ditchoom.buffer.ReadBuffer
 import com.ditchoom.outcome.CodeDecoder
 import com.ditchoom.outcome.End
 import com.ditchoom.outcome.Failure
 import com.ditchoom.outcome.Outcome
-import com.ditchoom.outcome.WireCode
 import com.ditchoom.sansio.Carrier
 import com.ditchoom.sansio.Clock
 import com.ditchoom.sansio.Driven
@@ -55,22 +55,31 @@ public class WebSocket internal constructor(
     ): Outcome<Unit> = client.send(bytes, kind)
 
     /**
-     * Closes in order with [code] and [reason] (UTF-8, cut to 123 bytes) and waits for the end: [End.WeClosed] once the
-     * server answered, otherwise how the link ended.
-     *
-     * @throws UnsendableCloseCode when [code] may not travel in a close frame.
+     * Closes in order (RFC 6455 §5.5.1, §7.1.2): sends a close frame with [code] and [reason], waits for the peer's close
+     * frame in answer, then the link ends. The wait is bounded by [WsRequest.closeWithin], counted from our frame: past it the
+     * link is aborted and the end says so. [WsClose.Ended] carries the end: [End.WeClosed] once the peer answered,
+     * otherwise how the link ended. [WsClose.NotSendableHere] when the platform under this connection cannot send [code]
+     * (a page's WebSocket sends only 1000 and 3000–4999); nothing was sent. An abort (`End.WeReset`) is a separate
+     * ending that says nothing to the peer; this verb is the orderly one.
      */
     public suspend fun close(
-        code: WireCode,
-        reason: String,
-    ): End = client.close(code, reason)
+        code: SendableCloseCode,
+        reason: CloseReason,
+    ): WsClose = client.close(code, reason)
 
     override fun toString(): String = "WebSocket(${client.inbox.state.value})"
 
     public companion object {
-        /** The carrier for [request]: standard close codes, [Limits.Default]. */
+        /**
+         * [Limits.Default] with a message of at most 256 KiB, the bound a WebSocket applies when the application states none; a
+         * larger message ends the link with a 1009 close (RFC 6455 §7.4.1; §10.4: an implementation SHOULD limit message size).
+         * The bound is a positive size, never "none": [Limits.withMaxMessageBytes] refuses less than one byte.
+         */
+        public val DefaultLimits: Limits = Limits.Default.withMaxMessageBytes(256.KiB)
+
+        /** The carrier for [request]: standard close codes, [DefaultLimits]. */
         context(memory: BufferFactory)
-        public fun carrier(request: WsRequest): Carrier = carrier(request, WsCloseCode.Decoder, Limits.Default)
+        public fun carrier(request: WsRequest): Carrier = carrier(request, WsCloseCode.Decoder, DefaultLimits)
 
         /** The carrier for [request]: a peer's close code decoded by [codes]; message and send bounds from [limits]. */
         context(memory: BufferFactory)
@@ -106,13 +115,13 @@ public class WebSocket internal constructor(
 
         /**
          * Connects over [below], runs [block] with the connection, then closes it in order (1000) if it is still open and
-         * waits for its end. Standard close codes, [Limits.Default].
+         * waits for its end. Standard close codes, [DefaultLimits].
          */
         public suspend fun <R> connect(
             below: Transport,
             request: WsRequest,
             block: suspend CoroutineScope.(WebSocket) -> R,
-        ): R = connect(below, request, WsCloseCode.Decoder, Limits.Default, block)
+        ): R = connect(below, request, WsCloseCode.Decoder, DefaultLimits, block)
 
         /** As the other [connect], with the application's close codes [codes] and its [limits]. */
         public suspend fun <R> connect(

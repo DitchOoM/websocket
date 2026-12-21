@@ -1,5 +1,7 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.outcome.End
+
 /**
  * What a WebSocket carrier offers the machine it carries, beyond bytes and `Mark.EndOfMessage`: the type of messages.
  * A capability: the machine finds it with `session.capability<WsMessages, _>(…)` on its link's stack. Lane only.
@@ -12,13 +14,23 @@ public interface WsMessages {
     public fun sending(kind: WsKind)
 
     /**
-     * The close frame our `cut(Mark.Finished)` sends: [code] (a sendable code: 1000–1003, 1007–1011, 3000–4999) and
-     * [reason] (UTF-8, at most 123 bytes; longer is cut at a character boundary). Without a call, 1000 and no reason.
-     *
-     * @throws UnsendableCloseCode when [code] may not travel in a close frame.
+     * The close frame our `cut(Mark.Finished)` sends: [code] and [reason]. Without a call, 1000 and no reason.
      */
     public fun closeWith(
-        code: Int,
-        reason: String,
+        code: SendableCloseCode,
+        reason: CloseReason,
     )
+}
+
+/** What [WebSocket.close] came to. */
+public sealed interface WsClose {
+    /** Our close frame went out and the link ended with [end]: [End.WeClosed] when the peer answered it. */
+    public class Ended(
+        public val end: End,
+    ) : WsClose
+
+    /** The platform cannot send [code]: no frame went out and the link is as it was. */
+    public class NotSendableHere(
+        public val code: SendableCloseCode,
+    ) : WsClose
 }

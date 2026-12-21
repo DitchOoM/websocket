@@ -29,19 +29,19 @@ public fun WebSocket.Companion.transport(
     request: WsRequest,
     memory: BufferFactory,
     codes: CodeDecoder = WsCloseCode.Decoder,
-    limits: Limits = Limits.Default,
-): Transport = PushTransport(JsConnector(request, memory), request, codes, limits, ::browserSendable, memory)
+    limits: Limits = WebSocket.DefaultLimits,
+): Transport = PushTransport(JsConnector(request, memory), request, codes, limits, memory)
 
 /**
  * Connects with the platform's `WebSocket`, runs [block] with the connection, then closes it in order (1000) if it is
  * still open and waits for its end. The same [WebSocket] as over a socket: messages in as a stream, `send` and `close` out.
- * Standard close codes, [Limits.Default].
+ * Standard close codes, [WebSocket.DefaultLimits].
  */
 public suspend fun <R> WebSocket.Companion.connect(
     request: WsRequest,
     memory: BufferFactory,
     block: suspend CoroutineScope.(WebSocket) -> R,
-): R = connect(request, memory, WsCloseCode.Decoder, Limits.Default, block)
+): R = connect(request, memory, WsCloseCode.Decoder, WebSocket.DefaultLimits, block)
 
 /** As the other [connect], with the application's close codes [codes] and its [limits]. */
 public suspend fun <R> WebSocket.Companion.connect(
@@ -53,7 +53,7 @@ public suspend fun <R> WebSocket.Companion.connect(
 ): R = WsClient(transport(request, memory, codes, limits), request.closeWithin, limits, ::browserSendable).use(block)
 
 /** A close frame the platform lets a page send: 1000, or an application's 3000 to 4999. */
-private fun browserSendable(raw: Int): Boolean = raw == 1000 || raw in 3000..4999
+private fun browserSendable(code: SendableCloseCode): Boolean = code.raw == 1000 || code.raw in 3000..4999
 
 private enum class Dial { Dialing, Up, Done }
 

@@ -2,6 +2,7 @@ package com.ditchoom.websocket
 
 import com.ditchoom.outcome.CodeDecoder
 import com.ditchoom.outcome.WireCode
+import kotlin.jvm.JvmInline
 
 /**
  * A WebSocket close code (RFC 6455 §7.4): the [WireCode] a WebSocket [com.ditchoom.outcome.End] carries. The standard
@@ -177,12 +178,137 @@ public sealed interface WsCloseCode : WireCode {
     }
 }
 
-/** A close code a close frame may carry (RFC 6455 §7.4.1, §7.4.2): what a peer may send and what we may send. */
-internal fun isSendableCloseCode(raw: Int): Boolean = raw in 1000..1003 || raw in 1007..1011 || raw in 3000..4999
+/** Whether [raw] may travel in a close frame in either direction (RFC 6455 §7.4.1, §7.4.2): what a peer may send us. */
+internal fun isCloseFrameCode(raw: Int): Boolean = raw in 1000..1003 || raw in 1007..1011 || raw in 3000..4999
 
-/** A close with [raw], a code no close frame may carry. */
-public class UnsendableCloseCode(
+/**
+ * A close code we may put in a close frame (RFC 6455 §7.4): 1000–1003, 1007–1011 and 3000–4999. 1005, 1006 and 1015 are
+ * reserved to say what happened where no code travelled, so no value of this type is one of them; every other number is
+ * refused by [of]. A value exists only through [of] or a named code, so a close verb that takes one cannot be asked to
+ * send a code no peer may accept.
+ */
+@JvmInline
+public value class SendableCloseCode private constructor(
+    /** The code as it travels on the wire. */
     public val raw: Int,
-) : IllegalArgumentException() {
-    override fun toString(): String = "UnsendableCloseCode($raw)"
+) {
+    /** The code as the [WsCloseCode] an [com.ditchoom.outcome.End] carries. */
+    public val code: WsCloseCode get() = WsCloseCode.of(raw)
+
+    override fun toString(): String = "SendableCloseCode($raw)"
+
+    /** What [of] made: the code, or why the number is none. */
+    public sealed interface Made {
+        /** [code] is the code asked for. */
+        public class Ok(
+            public val code: SendableCloseCode,
+        ) : Made
+
+        /** 1005, 1006 or 1015: reserved to report an absent code, an abnormal end or a failed TLS handshake; never sent (§7.4.1). */
+        public class Reserved(
+            public val raw: Int,
+        ) : Made
+
+        /** A number no close frame may carry: 1004, 1012–2999 (outside the sendable ranges), below 1000 or above 4999. */
+        public class Unassigned(
+            public val raw: Int,
+        ) : Made
+    }
+
+    public companion object {
+        /** 1000. */
+        public val Normal: SendableCloseCode = SendableCloseCode(1000)
+
+        /** 1001. */
+        public val GoingAway: SendableCloseCode = SendableCloseCode(1001)
+
+        /** 1002. */
+        public val ProtocolError: SendableCloseCode = SendableCloseCode(1002)
+
+        /** 1003. */
+        public val UnsupportedData: SendableCloseCode = SendableCloseCode(1003)
+
+        /** 1007. */
+        public val InvalidPayload: SendableCloseCode = SendableCloseCode(1007)
+
+        /** 1008. */
+        public val PolicyViolation: SendableCloseCode = SendableCloseCode(1008)
+
+        /** 1009. */
+        public val MessageTooBig: SendableCloseCode = SendableCloseCode(1009)
+
+        /** 1010. */
+        public val MandatoryExtension: SendableCloseCode = SendableCloseCode(1010)
+
+        /** 1011. */
+        public val InternalError: SendableCloseCode = SendableCloseCode(1011)
+
+        /** The code [raw], or the refusal of a number that is none. */
+        public fun of(raw: Int): Made =
+            when {
+                raw == 1005 || raw == 1006 || raw == 1015 -> Made.Reserved(raw)
+                isCloseFrameCode(raw) -> Made.Ok(SendableCloseCode(raw))
+                else -> Made.Unassigned(raw)
+            }
+    }
+}
+
+/**
+ * The reason of a close frame: UTF-8 text of at most [MAX_UTF8_BYTES] bytes (a control frame's payload is at most 125, and
+ * the code takes 2; RFC 6455 §5.5, §5.5.1). Made by [of], which refuses a longer one instead of cutting it.
+ */
+@JvmInline
+public value class CloseReason private constructor(
+    /** The text, whose UTF-8 form is at most [MAX_UTF8_BYTES] bytes. */
+    public val text: String,
+) {
+    override fun toString(): String = "CloseReason($text)"
+
+    /** What [of] made: the reason, or how long the text was. */
+    public sealed interface Made {
+        /** [reason] is the reason asked for. */
+        public class Ok(
+            public val reason: CloseReason,
+        ) : Made
+
+        /** The text is [utf8Bytes] bytes in UTF-8, more than [MAX_UTF8_BYTES]. */
+        public class TooLong(
+            public val utf8Bytes: Int,
+        ) : Made
+    }
+
+    public companion object {
+        /** The most bytes of UTF-8 a close frame's reason may hold: 125 less the 2 of the code. */
+        public const val MAX_UTF8_BYTES: Int = 123
+
+        /** No reason. */
+        public val None: CloseReason = CloseReason("")
+
+        /** [text] as a reason, or [Made.TooLong]. */
+        public fun of(text: String): Made {
+            val bytes = utf8Length(text)
+            return if (bytes <= MAX_UTF8_BYTES) Made.Ok(CloseReason(text)) else Made.TooLong(bytes)
+        }
+    }
+}
+
+/** The bytes [text] takes in UTF-8 (a lone surrogate counted as three, the most an encoder writes for it). */
+internal fun utf8Length(text: String): Int {
+    var bytes = 0
+    var i = 0
+    while (i < text.length) {
+        val c = text[i].code
+        bytes +=
+            when {
+                c < 0x80 -> 1
+                c < 0x800 -> 2
+                c in 0xD800..0xDBFF && i + 1 < text.length && text[i + 1].code in 0xDC00..0xDFFF -> {
+                    i++
+                    4
+                }
+                else -> 3
+            }
+        i++
+    }
+    return bytes
 }

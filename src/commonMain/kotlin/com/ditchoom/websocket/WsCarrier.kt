@@ -144,14 +144,13 @@ internal class WsCarrier(
     }
 
     override fun closeWith(
-        code: Int,
-        reason: String,
+        code: SendableCloseCode,
+        reason: CloseReason,
     ) {
-        if (!isSendableCloseCode(code)) throw UnsendableCloseCode(code)
-        closeCode = code
+        closeCode = code.raw
         closeBody.resetForWrite()
-        closeBody.writeShort(code.toShort())
-        closeBody.writeString(truncateUtf8(reason, MAX_CONTROL - 2))
+        closeBody.writeShort(code.raw.toShort())
+        closeBody.writeString(reason.text)
         closeBodyLength = closeBody.position()
     }
 
@@ -600,7 +599,7 @@ internal class WsCarrier(
                 var reason: PeerReason = PeerReason.None
                 if (length >= 2) {
                     val code = (b[at].toInt() and 0xFF) shl 8 or (b[at + 1].toInt() and 0xFF)
-                    if (!isSendableCloseCode(code)) return failStep(1002, WsViolation.BadClose)
+                    if (!isCloseFrameCode(code)) return failStep(1002, WsViolation.BadClose)
                     reasonUtf8.reset()
                     if (!reasonUtf8.check(b, at + 2, at + length) || !reasonUtf8.atBoundary) {
                         return failStep(1007, WsViolation.InvalidUtf8)
@@ -1224,31 +1223,4 @@ private fun reverseBytes(v: Long): Long {
     var r = 0L
     for (k in 0 until 8) r = (r shl 8) or ((v ushr (8 * k)) and 0xFF)
     return r
-}
-
-/** The longest prefix of [text] whose UTF-8 fits [maxBytes], cut at a character boundary. */
-internal fun truncateUtf8(
-    text: String,
-    maxBytes: Int,
-): String {
-    var bytes = 0
-    var i = 0
-    while (i < text.length) {
-        val c = text[i].code
-        var advance = 1
-        val n =
-            when {
-                c < 0x80 -> 1
-                c < 0x800 -> 2
-                c in 0xD800..0xDBFF && i + 1 < text.length && text[i + 1].code in 0xDC00..0xDFFF -> {
-                    advance = 2
-                    4
-                }
-                else -> 3
-            }
-        if (bytes + n > maxBytes) break
-        bytes += n
-        i += advance
-    }
-    return if (i == text.length) text else text.substring(0, i)
 }

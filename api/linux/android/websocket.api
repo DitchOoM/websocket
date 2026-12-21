@@ -1,3 +1,36 @@
+public final class com/ditchoom/websocket/CloseReason {
+	public static final field Companion Lcom/ditchoom/websocket/CloseReason$Companion;
+	public static final field MAX_UTF8_BYTES I
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lcom/ditchoom/websocket/CloseReason;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final class com/ditchoom/websocket/CloseReason$Companion {
+	public final fun getNone-BjBHCYk ()Ljava/lang/String;
+	public final fun of (Ljava/lang/String;)Lcom/ditchoom/websocket/CloseReason$Made;
+}
+
+public abstract interface class com/ditchoom/websocket/CloseReason$Made {
+}
+
+public final class com/ditchoom/websocket/CloseReason$Made$Ok : com/ditchoom/websocket/CloseReason$Made {
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getReason-BjBHCYk ()Ljava/lang/String;
+}
+
+public final class com/ditchoom/websocket/CloseReason$Made$TooLong : com/ditchoom/websocket/CloseReason$Made {
+	public fun <init> (I)V
+	public final fun getUtf8Bytes ()I
+}
+
 public final class com/ditchoom/websocket/DeflateLevelOutOfRange : java/lang/IllegalArgumentException {
 	public fun <init> (I)V
 	public final fun getLevel ()I
@@ -41,6 +74,52 @@ public final class com/ditchoom/websocket/PerMessageDeflate$Companion {
 	public final fun getDefault ()Lcom/ditchoom/websocket/PerMessageDeflate;
 }
 
+public final class com/ditchoom/websocket/SendableCloseCode {
+	public static final field Companion Lcom/ditchoom/websocket/SendableCloseCode$Companion;
+	public static final synthetic fun box-impl (I)Lcom/ditchoom/websocket/SendableCloseCode;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (ILjava/lang/Object;)Z
+	public static final fun equals-impl0 (II)Z
+	public static final fun getCode-impl (I)Lcom/ditchoom/websocket/WsCloseCode;
+	public final fun getRaw ()I
+	public fun hashCode ()I
+	public static fun hashCode-impl (I)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (I)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()I
+}
+
+public final class com/ditchoom/websocket/SendableCloseCode$Companion {
+	public final fun getGoingAway-I92VrmA ()I
+	public final fun getInternalError-I92VrmA ()I
+	public final fun getInvalidPayload-I92VrmA ()I
+	public final fun getMandatoryExtension-I92VrmA ()I
+	public final fun getMessageTooBig-I92VrmA ()I
+	public final fun getNormal-I92VrmA ()I
+	public final fun getPolicyViolation-I92VrmA ()I
+	public final fun getProtocolError-I92VrmA ()I
+	public final fun getUnsupportedData-I92VrmA ()I
+	public final fun of (I)Lcom/ditchoom/websocket/SendableCloseCode$Made;
+}
+
+public abstract interface class com/ditchoom/websocket/SendableCloseCode$Made {
+}
+
+public final class com/ditchoom/websocket/SendableCloseCode$Made$Ok : com/ditchoom/websocket/SendableCloseCode$Made {
+	public synthetic fun <init> (ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCode-I92VrmA ()I
+}
+
+public final class com/ditchoom/websocket/SendableCloseCode$Made$Reserved : com/ditchoom/websocket/SendableCloseCode$Made {
+	public fun <init> (I)V
+	public final fun getRaw ()I
+}
+
+public final class com/ditchoom/websocket/SendableCloseCode$Made$Unassigned : com/ditchoom/websocket/SendableCloseCode$Made {
+	public fun <init> (I)V
+	public final fun getRaw ()I
+}
+
 public final class com/ditchoom/websocket/Subprotocol {
 	public static final field Companion Lcom/ditchoom/websocket/Subprotocol$Companion;
 	public static final synthetic fun box-impl (Ljava/lang/String;)Lcom/ditchoom/websocket/Subprotocol;
@@ -80,12 +159,6 @@ public final class com/ditchoom/websocket/Takeover$Companion {
 	public final fun getReset-IlLCv1o ()I
 }
 
-public final class com/ditchoom/websocket/UnsendableCloseCode : java/lang/IllegalArgumentException {
-	public fun <init> (I)V
-	public final fun getRaw ()I
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/ditchoom/websocket/WaitOutOfRange : java/lang/IllegalArgumentException {
 	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getWait-UwyO8pc ()J
@@ -94,7 +167,7 @@ public final class com/ditchoom/websocket/WaitOutOfRange : java/lang/IllegalArgu
 
 public final class com/ditchoom/websocket/WebSocket : com/ditchoom/sansio/call/ReceiveStream {
 	public static final field Companion Lcom/ditchoom/websocket/WebSocket$Companion;
-	public final fun close (Lcom/ditchoom/outcome/WireCode;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun close-SP64zIo (ILjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getState ()Lkotlinx/coroutines/flow/StateFlow;
 	public fun read-ogkYw7w (Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun readEach (Lkotlinx/coroutines/flow/FlowCollector;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -108,6 +181,7 @@ public final class com/ditchoom/websocket/WebSocket$Companion {
 	public final fun carrier (Lcom/ditchoom/buffer/BufferFactory;Lcom/ditchoom/websocket/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;)Lcom/ditchoom/sansio/Carrier;
 	public final fun connect (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/WsRequest;Lcom/ditchoom/outcome/CodeDecoder;Lcom/ditchoom/sansio/Limits;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun connect (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/WsRequest;Lkotlin/jvm/functions/Function3;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getDefaultLimits ()Lcom/ditchoom/sansio/Limits;
 	public final fun over (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/sansio/Carrier;)Lcom/ditchoom/sansio/Transport;
 	public final fun over (Lcom/ditchoom/sansio/Transport;Lcom/ditchoom/websocket/WsRequest;)Lcom/ditchoom/sansio/Transport;
 }
@@ -129,6 +203,19 @@ public final class com/ditchoom/websocket/WsBoundary {
 public final class com/ditchoom/websocket/WsBoundary$Companion {
 	public final fun getAtMark-0tSnGvk ()I
 	public final fun getEachFlush-0tSnGvk ()I
+}
+
+public abstract interface class com/ditchoom/websocket/WsClose {
+}
+
+public final class com/ditchoom/websocket/WsClose$Ended : com/ditchoom/websocket/WsClose {
+	public fun <init> (Lcom/ditchoom/outcome/End;)V
+	public final fun getEnd ()Lcom/ditchoom/outcome/End;
+}
+
+public final class com/ditchoom/websocket/WsClose$NotSendableHere : com/ditchoom/websocket/WsClose {
+	public synthetic fun <init> (ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCode-I92VrmA ()I
 }
 
 public abstract interface class com/ditchoom/websocket/WsCloseCode : com/ditchoom/outcome/WireCode {
@@ -333,7 +420,7 @@ public abstract interface class com/ditchoom/websocket/WsMessage {
 }
 
 public abstract interface class com/ditchoom/websocket/WsMessages {
-	public abstract fun closeWith (ILjava/lang/String;)V
+	public abstract fun closeWith-FXMaoXs (ILjava/lang/String;)V
 	public abstract fun getReceiving-ut0NA7o ()I
 	public abstract fun sending-Bv-AQY8 (I)V
 }
