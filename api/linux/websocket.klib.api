@@ -24,11 +24,14 @@ abstract interface com.ditchoom.websocket/WsMessage { // com.ditchoom.websocket/
         abstract fun <get-kind>(): com.ditchoom.websocket/WsKind // com.ditchoom.websocket/WsMessage.kind.<get-kind>|<get-kind>(){}[0]
 
     abstract fun text(): kotlin/String // com.ditchoom.websocket/WsMessage.text|text(){}[0]
+    abstract fun utf8(): com.ditchoom.websocket/WsTextBytes // com.ditchoom.websocket/WsMessage.utf8|utf8(){}[0]
 }
 
 abstract interface com.ditchoom.websocket/WsMessages { // com.ditchoom.websocket/WsMessages|null[0]
     abstract val receiving // com.ditchoom.websocket/WsMessages.receiving|{}receiving[0]
         abstract fun <get-receiving>(): com.ditchoom.websocket/WsKind // com.ditchoom.websocket/WsMessages.receiving.<get-receiving>|<get-receiving>(){}[0]
+    abstract val textCheck // com.ditchoom.websocket/WsMessages.textCheck|{}textCheck[0]
+        abstract fun <get-textCheck>(): com.ditchoom.websocket/WsTextCheck // com.ditchoom.websocket/WsMessages.textCheck.<get-textCheck>|<get-textCheck>(){}[0]
     abstract val wake // com.ditchoom.websocket/WsMessages.wake|{}wake[0]
         abstract fun <get-wake>(): com.ditchoom.sansio/LaneWake // com.ditchoom.websocket/WsMessages.wake.<get-wake>|<get-wake>(){}[0]
 
@@ -52,6 +55,22 @@ sealed interface com.ditchoom.websocket/MessageEnd { // com.ditchoom.websocket/M
         final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket/MessageEnd.Whole.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.ditchoom.websocket/MessageEnd.Whole.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.ditchoom.websocket/MessageEnd.Whole.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.ditchoom.websocket/Utf8Made { // com.ditchoom.websocket/Utf8Made|null[0]
+    final class Checked : com.ditchoom.websocket/Utf8Made { // com.ditchoom.websocket/Utf8Made.Checked|null[0]
+        constructor <init>(com.ditchoom.websocket/Utf8Bytes) // com.ditchoom.websocket/Utf8Made.Checked.<init>|<init>(com.ditchoom.websocket.Utf8Bytes){}[0]
+
+        final val utf8 // com.ditchoom.websocket/Utf8Made.Checked.utf8|{}utf8[0]
+            final fun <get-utf8>(): com.ditchoom.websocket/Utf8Bytes // com.ditchoom.websocket/Utf8Made.Checked.utf8.<get-utf8>|<get-utf8>(){}[0]
+    }
+
+    final class Malformed : com.ditchoom.websocket/Utf8Made { // com.ditchoom.websocket/Utf8Made.Malformed|null[0]
+        constructor <init>(kotlin/Int) // com.ditchoom.websocket/Utf8Made.Malformed.<init>|<init>(kotlin.Int){}[0]
+
+        final val at // com.ditchoom.websocket/Utf8Made.Malformed.at|{}at[0]
+            final fun <get-at>(): kotlin/Int // com.ditchoom.websocket/Utf8Made.Malformed.at.<get-at>|<get-at>(){}[0]
     }
 }
 
@@ -271,6 +290,46 @@ sealed interface com.ditchoom.websocket/WsScheme { // com.ditchoom.websocket/WsS
     }
 }
 
+sealed interface com.ditchoom.websocket/WsTextBytes { // com.ditchoom.websocket/WsTextBytes|null[0]
+    final class Checked : com.ditchoom.websocket/WsTextBytes { // com.ditchoom.websocket/WsTextBytes.Checked|null[0]
+        constructor <init>(com.ditchoom.websocket/Utf8Bytes) // com.ditchoom.websocket/WsTextBytes.Checked.<init>|<init>(com.ditchoom.websocket.Utf8Bytes){}[0]
+
+        final val utf8 // com.ditchoom.websocket/WsTextBytes.Checked.utf8|{}utf8[0]
+            final fun <get-utf8>(): com.ditchoom.websocket/Utf8Bytes // com.ditchoom.websocket/WsTextBytes.Checked.utf8.<get-utf8>|<get-utf8>(){}[0]
+    }
+
+    final object Unchecked : com.ditchoom.websocket/WsTextBytes { // com.ditchoom.websocket/WsTextBytes.Unchecked|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket/WsTextBytes.Unchecked.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.ditchoom.websocket/WsTextBytes.Unchecked.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.ditchoom.websocket/WsTextBytes.Unchecked.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.ditchoom.websocket/WsTextCheck { // com.ditchoom.websocket/WsTextCheck|null[0]
+    final object Checked : com.ditchoom.websocket/WsTextCheck { // com.ditchoom.websocket/WsTextCheck.Checked|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket/WsTextCheck.Checked.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.ditchoom.websocket/WsTextCheck.Checked.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.ditchoom.websocket/WsTextCheck.Checked.toString|toString(){}[0]
+    }
+
+    final object Tolerated : com.ditchoom.websocket/WsTextCheck { // com.ditchoom.websocket/WsTextCheck.Tolerated|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.ditchoom.websocket/WsTextCheck.Tolerated.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.ditchoom.websocket/WsTextCheck.Tolerated.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.ditchoom.websocket/WsTextCheck.Tolerated.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.ditchoom.websocket/WsTextRefused : com.ditchoom.outcome/Rejected { // com.ditchoom.websocket/WsTextRefused|null[0]
+    final class Malformed : com.ditchoom.websocket/WsTextRefused { // com.ditchoom.websocket/WsTextRefused.Malformed|null[0]
+        constructor <init>(kotlin/Int) // com.ditchoom.websocket/WsTextRefused.Malformed.<init>|<init>(kotlin.Int){}[0]
+
+        final val at // com.ditchoom.websocket/WsTextRefused.Malformed.at|{}at[0]
+            final fun <get-at>(): kotlin/Int // com.ditchoom.websocket/WsTextRefused.Malformed.at.<get-at>|<get-at>(){}[0]
+
+        final fun toString(): kotlin/String // com.ditchoom.websocket/WsTextRefused.Malformed.toString|toString(){}[0]
+    }
+}
+
 final class com.ditchoom.websocket/DeflateLevelOutOfRange : kotlin/IllegalArgumentException { // com.ditchoom.websocket/DeflateLevelOutOfRange|null[0]
     constructor <init>(kotlin/Int) // com.ditchoom.websocket/DeflateLevelOutOfRange.<init>|<init>(kotlin.Int){}[0]
 
@@ -365,12 +424,26 @@ final class com.ditchoom.websocket/PerMessageDeflate : com.ditchoom.websocket/Ws
 final class com.ditchoom.websocket/ReceivedMessage { // com.ditchoom.websocket/ReceivedMessage|null[0]
     final val kind // com.ditchoom.websocket/ReceivedMessage.kind|{}kind[0]
         final fun <get-kind>(): com.ditchoom.websocket/WsKind // com.ditchoom.websocket/ReceivedMessage.kind.<get-kind>|<get-kind>(){}[0]
+    final val textCheck // com.ditchoom.websocket/ReceivedMessage.textCheck|{}textCheck[0]
+        final fun <get-textCheck>(): com.ditchoom.websocket/WsTextCheck // com.ditchoom.websocket/ReceivedMessage.textCheck.<get-textCheck>|<get-textCheck>(){}[0]
 
     final fun isNotNow(kotlin/Any): kotlin/Boolean // com.ditchoom.websocket/ReceivedMessage.isNotNow|isNotNow(kotlin.Any){}[0]
     final fun lentPiece(): com.ditchoom.websocket/WsPiece // com.ditchoom.websocket/ReceivedMessage.lentPiece|lentPiece(){}[0]
     final fun nextPieceNow(): kotlin/Any // com.ditchoom.websocket/ReceivedMessage.nextPieceNow|nextPieceNow(){}[0]
     final fun pieceDone(com.ditchoom.websocket/Boundary) // com.ditchoom.websocket/ReceivedMessage.pieceDone|pieceDone(com.ditchoom.websocket.Boundary){}[0]
     final suspend fun nextPieceWaiting(): kotlin/Any // com.ditchoom.websocket/ReceivedMessage.nextPieceWaiting|nextPieceWaiting(){}[0]
+}
+
+final class com.ditchoom.websocket/Utf8Bytes { // com.ditchoom.websocket/Utf8Bytes|null[0]
+    final val bytes // com.ditchoom.websocket/Utf8Bytes.bytes|{}bytes[0]
+        final fun <get-bytes>(): com.ditchoom.buffer/ReadBuffer // com.ditchoom.websocket/Utf8Bytes.bytes.<get-bytes>|<get-bytes>(){}[0]
+
+    final fun text(): kotlin/String // com.ditchoom.websocket/Utf8Bytes.text|text(){}[0]
+    final fun toString(): kotlin/String // com.ditchoom.websocket/Utf8Bytes.toString|toString(){}[0]
+
+    final object Companion { // com.ditchoom.websocket/Utf8Bytes.Companion|null[0]
+        final fun check(com.ditchoom.buffer/ReadBuffer): com.ditchoom.websocket/Utf8Made // com.ditchoom.websocket/Utf8Bytes.Companion.check|check(com.ditchoom.buffer.ReadBuffer){}[0]
+    }
 }
 
 final class com.ditchoom.websocket/WaitOutOfRange : kotlin/IllegalArgumentException { // com.ditchoom.websocket/WaitOutOfRange|null[0]
@@ -393,7 +466,9 @@ final class com.ditchoom.websocket/WebSocket : com.ditchoom.sansio.call/ReceiveS
     final suspend fun readEach(kotlinx.coroutines.flow/FlowCollector<com.ditchoom.websocket/WsMessage>): com.ditchoom.outcome/End // com.ditchoom.websocket/WebSocket.readEach|readEach(kotlinx.coroutines.flow.FlowCollector<com.ditchoom.websocket.WsMessage>){}[0]
     final suspend fun receiveEach(com.ditchoom.websocket/MessageLimit, kotlin.coroutines/SuspendFunction1<com.ditchoom.websocket/ReceivedMessage, kotlin/Unit>): com.ditchoom.outcome/End // com.ditchoom.websocket/WebSocket.receiveEach|receiveEach(com.ditchoom.websocket.MessageLimit;kotlin.coroutines.SuspendFunction1<com.ditchoom.websocket.ReceivedMessage,kotlin.Unit>){}[0]
     final suspend fun send(com.ditchoom.buffer/ReadBuffer, com.ditchoom.websocket/WsKind): com.ditchoom.outcome/Outcome<kotlin/Unit> // com.ditchoom.websocket/WebSocket.send|send(com.ditchoom.buffer.ReadBuffer;com.ditchoom.websocket.WsKind){}[0]
+    final suspend fun send(com.ditchoom.websocket/Utf8Bytes): com.ditchoom.outcome/Outcome<kotlin/Unit> // com.ditchoom.websocket/WebSocket.send|send(com.ditchoom.websocket.Utf8Bytes){}[0]
     final suspend fun send(kotlin/String): com.ditchoom.outcome/Outcome<kotlin/Unit> // com.ditchoom.websocket/WebSocket.send|send(kotlin.String){}[0]
+    final suspend fun sendText(com.ditchoom.buffer/ByteCount, kotlin/Function1<com.ditchoom.buffer/WriteBuffer, kotlin/Unit>): com.ditchoom.outcome/Outcome<kotlin/Unit> // com.ditchoom.websocket/WebSocket.sendText|sendText(com.ditchoom.buffer.ByteCount;kotlin.Function1<com.ditchoom.buffer.WriteBuffer,kotlin.Unit>){}[0]
 
     final object Companion { // com.ditchoom.websocket/WebSocket.Companion|null[0]
         final val DefaultLimits // com.ditchoom.websocket/WebSocket.Companion.DefaultLimits|{}DefaultLimits[0]
