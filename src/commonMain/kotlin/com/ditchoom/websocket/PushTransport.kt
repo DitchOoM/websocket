@@ -6,6 +6,7 @@ import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Default
 import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.buffer.ReadBuffer
+import com.ditchoom.buffer.Utf8Checked
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.pool.ByteSegments
 import com.ditchoom.buffer.pool.RunRelease
@@ -96,6 +97,12 @@ private sealed interface Event {
         val bytes: ReadBuffer,
         val total: Int,
     ) : Event {
+        /** The buffer library's proof for this message's bytes, once the lane checked them; [Utf8Checked.Empty] for what is not checked text. */
+        var proof: Utf8Checked = Utf8Checked.Empty
+
+        /** Whether the lane has checked this message yet: it is checked once, before the machine's first look. */
+        var checked: Boolean = false
+
         /** Bytes of this message the machine kept: held until each slice is released. */
         var kept: Int = 0
     }
@@ -160,15 +167,20 @@ internal object PushClock : Clock {
 /** The layer the session's machine finds the [WsMessages] capability on: it passes everything through. */
 private class KindLayer(
     initial: WsKind,
+    private val checksText: Boolean,
     override val wake: LaneWake,
 ) : Machine,
-    WsMessages {
+    WsMessages,
+    WsTextProofs {
     lateinit var above: Machine
 
     override var receiving: WsKind = WsKind.Binary
 
-    // The page's WebSocket fails a connection that sends invalid UTF-8 in text (RFC 6455 §8.1, in the browser's own client).
-    override val textCheck: WsTextCheck get() = WsTextCheck.Checked
+    // The lane checks every text message before the machine sees it (RFC 6455 §8.1) unless the application tolerated InvalidUtf8.
+    override val textCheck: WsTextCheck get() = if (checksText) WsTextCheck.Checked else WsTextCheck.Tolerated
+
+    /** The proof for the message being offered, set by the lane before each offer. */
+    override var textProof: Utf8Checked = Utf8Checked.Empty
 
     var sendKind: WsKind = initial
         private set
@@ -273,7 +285,9 @@ private class PushLane(
     private val memory: BufferFactory,
 ) {
     private val wake = LaneWake { events.trySend(Event.Wake) }
-    private val layer = KindLayer(request.kind, wake)
+    private val checksText = !request.peer.tolerance.allows(WsViolation.InvalidUtf8)
+    private val layer = KindLayer(request.kind, checksText, wake)
+    private val textChecker = PieceChecker()
     private val pending = ArrayDeque<Event.Message>()
     private val staging: PlatformBuffer = memory.allocate(STAGING_BYTES.bytes)
     private val driven = session.under(Carrier { above, _ -> layer.also { it.above = above } })
@@ -371,8 +385,13 @@ private class PushLane(
     private fun offer(now: Nanos) {
         while (phase !is Phase.Over && input == Input.Open) {
             val msg = pending.firstOrNull() ?: return
+            if (!msg.checked) {
+                msg.checked = true
+                if (msg.kind == WsKind.Text && checksText && !checkText(msg, now)) return
+            }
             lent.msg = msg
             layer.receiving = msg.kind
+            layer.textProof = msg.proof
             val start = msg.bytes.position()
             var again = true
             while (again) {
@@ -411,6 +430,25 @@ private class PushLane(
                 }
             }
         }
+    }
+
+    /**
+     * Checks a text message's bytes once, in place, before the machine is offered any: its proof rides with it. Ill-formed UTF-8 fails the
+     * connection with 1007 (RFC 6455 §8.1) and nothing of the message is offered; false then.
+     */
+    private fun checkText(
+        msg: Event.Message,
+        now: Nanos,
+    ): Boolean {
+        textChecker.reset()
+        val from = msg.bytes.position()
+        if (textChecker.check(msg.bytes, from, msg.bytes.limit()) && textChecker.atBoundary) {
+            msg.proof = textChecker.proof
+            return true
+        }
+        link.close(WsCloseCode.InvalidPayload.raw, "")
+        endWith(WsViolation.InvalidUtf8, now)
+        return false
     }
 
     private fun discardAll() {

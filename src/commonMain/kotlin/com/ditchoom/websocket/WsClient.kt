@@ -238,6 +238,8 @@ internal class WsClient(
 
         private fun messages(): WsMessages = session.capability<WsMessages, WsMessages>({ it }, { throw NoCarrier() })
 
+        private fun proofs(): WsTextProofs = session.capability<WsTextProofs, WsTextProofs>({ it }, { throw NoCarrier() })
+
         override fun onBytes(
             input: Inlet,
             mark: Mark,
@@ -260,7 +262,7 @@ internal class WsClient(
             // is exposed by type: WsMessage.utf8() and ReceivedMessage.textCheck. A second check here would walk the piece twice.
             inbox.textCheck = ws.textCheck
             val kept = if (n == 0) EMPTY_PIECE else handleOf(input.keep(n))
-            inbox.offer(ws.receiving, kept, boundary, ws.wake, if (boundary == Boundary.End) ws.textProof else Utf8Checked.Empty)
+            inbox.offer(ws.receiving, kept, boundary, ws.wake, if (boundary == Boundary.End) proofs().textProof else Utf8Checked.Empty)
             return Want.More
         }
 

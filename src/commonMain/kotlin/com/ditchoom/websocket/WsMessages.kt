@@ -19,13 +19,6 @@ public interface WsMessages {
     public val textCheck: WsTextCheck
 
     /**
-     * The buffer library's proof for the text message whose last piece is being offered ([Mark.EndOfMessage]): its whole length, checked
-     * by the validator as the pieces arrived. [Utf8Checked.Empty] when this carrier checked nothing (a tolerated check, or a page's own
-     * WebSocket): a reader that finds the proof does not cover the bytes checks them itself.
-     */
-    public val textProof: Utf8Checked get() = Utf8Checked.Empty
-
-    /**
      * The link's lane wake. A machine that [pause]d because its reader had not finished with the last piece calls it when the reader
      * has: the lane then flushes, and the machine [resume]s there. Any thread.
      */
@@ -64,4 +57,13 @@ public sealed interface WsClose {
     public class NotSendableHere(
         public val code: SendableCloseCode,
     ) : WsClose
+}
+
+/**
+ * What a carrier hands the machine above it inside this library, beside [WsMessages]: the buffer library's proof for the text message
+ * whose last piece is being offered ([com.ditchoom.sansio.Mark.EndOfMessage]), checked by the validator as the pieces arrived. Every text
+ * message that is checked has its own proof, covering exactly its bytes; no outside type can claim one.
+ */
+internal interface WsTextProofs {
+    val textProof: Utf8Checked
 }

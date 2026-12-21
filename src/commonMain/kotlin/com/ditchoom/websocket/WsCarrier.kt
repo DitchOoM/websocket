@@ -62,7 +62,8 @@ internal class WsCarrier(
     override val wake: LaneWake,
 ) : Machine,
     Probe,
-    WsMessages {
+    WsMessages,
+    WsTextProofs {
     private val h1 = H1Client(H1Settings.Default)
     private val headMemory = Remembering(factory)
     private val key = newWebSocketKey(random)

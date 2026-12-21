@@ -428,23 +428,18 @@ internal class Inbox(
             // repairs what it finds. A binary message keeps the strict read.
             if (kind != WsKind.Text) return view.readText(n, Utf8.Strict)
             if (check !== WsTextCheck.Checked) return view.readText(n, Utf8.Lenient)
-            if (proof.byteCount == n) return view.readText(proof)
-            // The proof does not cover these bytes (a page's own WebSocket proves nothing): check them here, once.
-            return when (val made = Utf8Checked.of(view, view.position(), n)) {
-                is Utf8Check.Valid -> view.readText(made.proof)
-                else -> view.readText(n, Utf8.Lenient)
-            }
+            return view.readText(provenBytes(n))
         }
 
         override fun utf8(): WsTextBytes {
             if (kind != WsKind.Text || check !== WsTextCheck.Checked) return WsTextBytes.Unchecked
-            val n = bytes.remaining()
-            // The carrier's proof when it covers exactly these bytes, otherwise one check here.
-            if (proof.byteCount == n) return WsTextBytes.Checked(Utf8Bytes(bytes, proof))
-            return when (val made = Utf8Checked.of(bytes, bytes.position(), n)) {
-                is Utf8Check.Valid -> WsTextBytes.Checked(Utf8Bytes(bytes, made.proof))
-                else -> WsTextBytes.Unchecked
-            }
+            return WsTextBytes.Checked(Utf8Bytes(bytes, provenBytes(bytes.remaining())))
+        }
+
+        /** The proof for these [n] bytes. A checked text message always carries one that covers it exactly; anything else is a bug in the carrier. */
+        private fun provenBytes(n: Int): Utf8Checked {
+            check(proof.byteCount == n) { "A checked text message carries a proof for ${proof.byteCount} bytes, not its $n" }
+            return proof
         }
     }
 }

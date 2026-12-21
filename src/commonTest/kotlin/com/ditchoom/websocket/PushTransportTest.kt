@@ -164,6 +164,33 @@ class PushTransportTest {
             )
         }
 
+    /** RFC 6455 §8.1 on the push link too: ill-formed text fails the connection with 1007 and nothing of it is delivered. */
+    @Test
+    fun malformedTextFailsTheConnectionWith1007AndDeliversNothing() =
+        runTest(UnconfinedTestDispatcher()) {
+            for (bad in listOf(byteArrayOf(0x61, 0xC0.toByte(), 0x80.toByte()), byteArrayOf(0xE6.toByte(), 0x97.toByte()))) {
+                val connector = FakeConnector()
+                client(connector).use { ws ->
+                    connector.listener.message(WsKind.Text, bad.buffer())
+                    val end = ws.read { it.text() }.ended()
+                    assertEquals<Any>(WsViolation.InvalidUtf8, end)
+                    assertEquals(listOf(1007 to ""), connector.link.closes)
+                }
+            }
+        }
+
+    @Test
+    fun wellFormedTextCarriesItsOwnProof() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                connector.text("héllo 日本 😀")
+                connector.text("")
+                assertEquals("héllo 日本 😀", ws.read { it.text() }.message())
+                assertEquals("", ws.read { it.text() }.message())
+            }
+        }
+
     @Test
     fun aPeerCloseEndsTheStreamWithItsCodeAndReason() =
         runTest(UnconfinedTestDispatcher()) {
