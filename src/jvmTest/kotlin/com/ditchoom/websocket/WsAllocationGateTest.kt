@@ -146,6 +146,29 @@ class WsAllocationGateTest {
     }
 
     @Test
+    fun textWithACharacterSplitAcrossFramesAllocatesNothing() {
+        // 2-, 3- and 4-byte characters, each cut in the middle by a fragment boundary: the pending bytes ride the validator's shared
+        // states, so checking a piece (Utf8Window.validate) costs no byte, whatever the content.
+        val text = "h\u00E9llo \u20AC\u20AC \uD83D\uDE00 w\u00F6rld ".repeat(40).encodeToByteArray()
+        val (h, quiet) = open(WsCompression.Off, "", bytes(ByteArray(8)))
+        val cut = text.indexOfFirst { it == 0xE2.toByte() } + 1
+        val frame = bytes(serverFrame(1, text.copyOf(cut), fin = false) + serverFrame(0, text.copyOfRange(cut, text.size)))
+        assertEquals(0.0, bytesPerMessage(h, frame), "B per message, text split inside a character")
+        check(quiet.received > 0)
+        h.assertNothingKept()
+    }
+
+    @Test
+    fun largeTextOfWideCharactersAllocatesNothing() {
+        val text = "\u65E5\u672C\u8A9E\uD83D\uDE00".repeat(4096).encodeToByteArray()
+        val (h, quiet) = open(WsCompression.Off, "", bytes(ByteArray(8)))
+        val frame = bytes(serverFrame(1, text))
+        assertEquals(0.0, bytesPerMessage(h, frame), "B per message, ${text.size / 1024} KiB of CJK and emoji checked in place")
+        check(quiet.received > 0)
+        h.assertNothingKept()
+    }
+
+    @Test
     fun toleratedInvalidUtf8TextAllocatesNothing() {
         // The check is skipped, so text that is not UTF-8 goes through, and the skip costs nothing.
         val payload = ByteArray(1024) { if (it % 7 == 0) 0xC3.toByte() else 0x28 }
