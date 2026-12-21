@@ -3,6 +3,7 @@ package com.ditchoom.websocket
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Utf8Check
 import com.ditchoom.buffer.Utf8Checked
+import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.managed
 import com.ditchoom.io.message.Boundary
 import com.ditchoom.outcome.End
@@ -145,7 +146,7 @@ class WsInboxTest {
 
     /** A proof that covers [n] bytes, as the buffer library makes one: by checking [n] well-formed bytes. */
     private fun proofFor(n: Int): Utf8Checked {
-        val bytes = BufferFactory.managed().allocate(n)
+        val bytes = BufferFactory.managed().allocate(n.bytes)
         repeat(n) { bytes.writeByte(0x61) }
         bytes.resetForRead()
         return (Utf8Checked.of(bytes, 0, n) as Utf8Check.Valid).proof
