@@ -24,6 +24,7 @@ import com.ditchoom.sansio.Want
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -320,6 +321,31 @@ class PushTransportTest {
                 assertEquals(WsKind.Binary to 0, ws.read { it.kind to it.bytes.remaining() }.message())
                 connector.binary(7)
                 assertEquals(1, ws.read { it.bytes.remaining() }.message())
+            }
+        }
+
+    @Test
+    fun sendingAnEmptyTextMessageGoesOutAsOneEmptyTextMessage() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                ws.send("")
+                ws.send(ByteArray(0).buffer(), WsKind.Binary)
+                assertEquals(listOf(WsKind.Text, WsKind.Binary), connector.link.sent.map { it.kind })
+                assertEquals(listOf(0, 0), connector.link.sent.map { it.bytes.size })
+            }
+        }
+
+    @Test
+    fun anEmptyTextMessageIsDeliveredOnTheStandardDispatcher() =
+        runTest {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                runCurrent()
+                connector.text("")
+                connector.binary()
+                assertEquals(WsKind.Text to "", ws.read { it.kind to it.text() }.message())
+                assertEquals(WsKind.Binary to 0, ws.read { it.kind to it.bytes.remaining() }.message())
             }
         }
 }
