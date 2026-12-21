@@ -32,6 +32,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 /** The push transport over a scripted platform link: the browser's behaviour without a browser. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -338,7 +339,7 @@ class PushTransportTest {
 
     @Test
     fun anEmptyTextMessageIsDeliveredOnTheStandardDispatcher() =
-        runTest {
+        runTest(timeout = 10.seconds) {
             val connector = FakeConnector()
             client(connector).use { ws ->
                 runCurrent()
@@ -351,12 +352,29 @@ class PushTransportTest {
 
     @Test
     fun aNonEmptyTextMessageIsDeliveredOnTheStandardDispatcher() =
-        runTest {
+        runTest(timeout = 10.seconds) {
             val connector = FakeConnector()
             client(connector).use { ws ->
                 runCurrent()
                 connector.text("x")
                 assertEquals(WsKind.Text to "x", ws.read { it.kind to it.text() }.message())
+            }
+        }
+
+    /** The reader holds one message when the next, empty one arrives: the empty one waits its turn like any other. */
+    @Test
+    fun anEmptyMessageArrivingWhileTheReaderHoldsTheLastIsNotLost() =
+        runTest(UnconfinedTestDispatcher(), timeout = 10.seconds) {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                connector.text("first")
+                connector.text("")
+                connector.binary()
+                connector.binary(5)
+                assertEquals(WsKind.Text to "first", ws.read { it.kind to it.text() }.message())
+                assertEquals(WsKind.Text to "", ws.read { it.kind to it.text() }.message())
+                assertEquals(WsKind.Binary to 0, ws.read { it.kind to it.bytes.remaining() }.message())
+                assertEquals(WsKind.Binary to 1, ws.read { it.kind to it.bytes.remaining() }.message())
             }
         }
 }
