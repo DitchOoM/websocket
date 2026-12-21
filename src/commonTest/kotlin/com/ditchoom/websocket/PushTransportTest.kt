@@ -344,4 +344,29 @@ internal class OneMachine(
     ): Machine = machine
 
     override fun verdict(end: com.ditchoom.outcome.Failure): com.ditchoom.outcome.Failure = end
+
+    /** RFC 6455 §5.6: a payload can be 0 bytes; an empty text message is delivered, as text, and so is an empty binary one. */
+    @Test
+    fun anEmptyTextMessageIsDeliveredAsText() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                connector.text("")
+                assertEquals(WsKind.Text to "", ws.read { it.kind to it.text() }.message())
+                connector.text("after")
+                assertEquals("after", ws.read { it.text() }.message())
+            }
+        }
+
+    @Test
+    fun anEmptyBinaryMessageIsDeliveredAsBinary() =
+        runTest(UnconfinedTestDispatcher()) {
+            val connector = FakeConnector()
+            client(connector).use { ws ->
+                connector.binary()
+                assertEquals(WsKind.Binary to 0, ws.read { it.kind to it.bytes.remaining() }.message())
+                connector.binary(7)
+                assertEquals(1, ws.read { it.bytes.remaining() }.message())
+            }
+        }
 }
