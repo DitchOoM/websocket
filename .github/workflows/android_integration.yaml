@@ -9,6 +9,12 @@ on:
     types:
       - synchronize
       - opened
+# Least privilege. The repository default for GITHUB_TOKEN is read/write, so a workflow with no
+# `permissions:` hands every job (and every unpinned action and Gradle plugin it runs) a write token on
+# same-repo pull requests and branch pushes. Nothing here pushes, tags, comments or publishes.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
