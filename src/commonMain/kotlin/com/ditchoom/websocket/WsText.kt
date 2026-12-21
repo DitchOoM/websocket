@@ -54,8 +54,7 @@ public class Utf8Bytes internal constructor(
         private fun pendingBytesOf(
             bytes: ReadBuffer,
             length: Int,
-        ): Int =
-            (Utf8Window.validate(bytes, bytes.position(), length) as Utf8Progress.Valid).pendingBytes
+        ): Int = (Utf8Window.validate(bytes, bytes.position(), length) as Utf8Progress.Valid).pendingBytes
     }
 }
 
