@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.io.message.MessageLimit
 import com.ditchoom.sansio.LinkInfo
 import com.ditchoom.sansio.testkit.VirtualClock
 import com.ditchoom.sansio.testkit.VirtualTransport

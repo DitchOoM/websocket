@@ -23,7 +23,7 @@ project.version = getNextVersion(!isRunningOnGithub).toString()
 repositories {
     // Maven Local only for the unreleased sans-io line (socket's 5.0 alphas): nothing else resolves from it.
     mavenLocal {
-        content { includeVersionByRegex("com\\.ditchoom", ".*", ".*(-local|-a[67]local.*|-segpass-SNAPSHOT|-utf8v-SNAPSHOT)") }
+        content { includeVersionByRegex("com\\.ditchoom", ".*", ".*(-local|-a[67]local.*|-a10-SNAPSHOT|-i70-SNAPSHOT)") }
     }
     mavenCentral()
     google()
@@ -86,12 +86,14 @@ kotlin {
     sourceSets {
         all {
             languageSettings.optIn("com.ditchoom.sansio.ExperimentalSansIoApi")
+            languageSettings.optIn("com.ditchoom.io.ExperimentalIoApi")
             languageSettings.optIn("com.ditchoom.http.ExperimentalHttpApi")
             languageSettings.optIn("kotlin.concurrent.atomics.ExperimentalAtomicApi")
         }
         commonMain.dependencies {
             api(libs.outcome)
             api(libs.sansio)
+            api(libs.io)
             api(libs.sansio.call)
             api(libs.http.core)
             implementation(libs.http1)

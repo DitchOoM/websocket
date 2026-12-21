@@ -1,5 +1,6 @@
 package com.ditchoom.websocket
 
+import com.ditchoom.io.message.MessageLimit
 import com.ditchoom.buffer.Utf8
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.writeText

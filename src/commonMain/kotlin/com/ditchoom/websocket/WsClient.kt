@@ -2,6 +2,7 @@
 
 package com.ditchoom.websocket
 
+import com.ditchoom.io.message.Boundary
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteCount
 import com.ditchoom.buffer.ReadBuffer

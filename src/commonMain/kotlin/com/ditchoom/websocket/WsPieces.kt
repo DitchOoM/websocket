@@ -10,81 +10,23 @@ import com.ditchoom.buffer.Utf8
 import com.ditchoom.buffer.WriteBuffer
 import com.ditchoom.buffer.bytes
 import com.ditchoom.buffer.readText
-import com.ditchoom.outcome.End
+import com.ditchoom.io.message.Boundary
+import com.ditchoom.io.message.MessageEnd
+import com.ditchoom.io.message.MessageLimit
 
 /*
  * A message read piece by piece (RFC 6455 §5.4: a message is one frame or a first frame and continuations; the carrier hands a
  * frame up as the link delivers it). The shape is io's `ReceivedMessage<K>.readEach(each: Lent.(Boundary) -> Unit): MessageEnd`
  * (socket, `io/message`), with the same names for the pieces of it that fit:
  *
- *  - `Boundary` (More, End) and `MessageEnd` (Whole, Cut) and `MessageLimit` are io's, copied: this module does not depend on io.
- *    The names move over when it does. io has no "first" boundary and neither does this: a piece is first when the one before it
- *    was End, and `ReceivedMessage` is already the message, so it needs no tag.
+ *  - `Boundary` (More, End), `MessageEnd` (Whole, Cut) and `MessageLimit` are io's own (`com.ditchoom.io.message`), not copies. io has
+ *    no "first" boundary and neither does this: a piece is first when the one before it was End, and `ReceivedMessage` is already the
+ *    message, so it needs no tag.
  *  - `WsPiece` is io's `Lent`: a scoped view, `copy()` to keep. io's `retain()` is not here (it hands out `ByteSegments`, an
  *    internal type of the buffer module).
  *  - `readEach` is inline over a non-suspend lambda, as io's is: the block runs in the caller's coroutine, so it may suspend, and a
  *    piece costs no allocation. Its helpers are `@PublishedApi internal` of `ReceivedMessage`.
  */
-
-/** Where one piece of a message sits in it: the message goes on ([More]) or this piece is its last ([End]). */
-public enum class Boundary {
-    /** More pieces of this message follow. */
-    More,
-
-    /** This piece is the message's last. A message of one piece is one [End] piece; the empty message is an empty one. */
-    End,
-}
-
-/** How the read of one message came to its end: read to the last piece, or cut off before it. */
-public sealed interface MessageEnd {
-    /** Every piece was read, the last one with [Boundary.End]. */
-    public data object Whole : MessageEnd
-
-    /**
-     * The message never got its last piece: the connection ended first, with [end] ([End.Overrun] when the message passed the limit
-     * the read was given). What was read before is a prefix and never a message; the connection's later reads answer [end] too.
-     */
-    public class Cut(
-        public val end: End,
-    ) : MessageEnd
-}
-
-/**
- * The largest message a piece-by-piece read accepts. There is no "no limit" value and no zero: a receiver with no ceiling is one
- * whose memory a peer paces (RFC 6455 §10.4: an implementation SHOULD limit message size). A message of any size up to it is read
- * holding one piece at a time. A message past it ends the read with [MessageEnd.Cut] of [End.Overrun] and closes the
- * connection with 1009 (RFC 6455 §7.4.1).
- *
- * The link itself has a ceiling too: what [WebSocket.connect] was given as `pieces` (default [Limits.maxMessageBytes][com.ditchoom.sansio.Limits]).
- * A limit above it never admits more than it does, because the carrier ends the link at its own ceiling first.
- */
-public class MessageLimit private constructor(
-    public val size: ByteCount,
-) {
-    /** Whether a message of [size] bytes is within this limit. The empty message always is. */
-    public fun admits(size: Long): Boolean = size <= this.size.inWholeBytes
-
-    override fun toString(): String = "MessageLimit($size)"
-
-    /** What [of] made: a [MessageLimit], or the refusal of a size that is not one. */
-    public sealed interface Made {
-        /** [limit] is the limit asked for. */
-        public class Limit(
-            public val limit: MessageLimit,
-        ) : Made
-
-        /** The size was zero or negative: there is no limit of nothing, and no limit of "no ceiling". */
-        public data object NotPositive : Made
-    }
-
-    public companion object {
-        /** 256 KiB, as [WebSocket.DefaultLimits] bounds a whole message. */
-        public val Default: MessageLimit = MessageLimit(256.KiB)
-
-        /** A limit of [size], or [Made.NotPositive]. */
-        public fun of(size: ByteCount): Made = if (size.inWholeBytes >= 1L) Made.Limit(MessageLimit(size)) else Made.NotPositive
-    }
-}
 
 /** A lent piece, or the message it belongs to, was used after the block it was lent to: `copy()` what must outlive it. */
 public class WsLentAfterScope internal constructor() : IllegalStateException() {
