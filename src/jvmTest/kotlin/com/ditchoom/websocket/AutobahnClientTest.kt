@@ -87,6 +87,7 @@ class AutobahnClientTest {
                 .joinToString("\n") { (site, all) -> "    ${all.size} buffers ${all.sumOf { it.size } / 1024} KiB at $site" }
     }
 
+    private val quiet = System.getenv("AUTOBAHN_QUIET") == "1"
     private val audit = if (System.getenv("AUTOBAHN_AUDIT") == "1") Audit(TransportConfig.Default.bufferFactory) else null
     private val config = audit?.let { TransportConfig.Default.withBufferFactory(it) } ?: TransportConfig.Default
     private val transport = TcpConnection.transport(Dial(host, 9001), config, options = TcpOptions.Default.withNoDelay())
@@ -148,6 +149,7 @@ class AutobahnClientTest {
                     }
                 val ms = (System.nanoTime() - started) / 1_000_000
                 if (end == null) stuck += case
+                if (quiet && case % 50 != 0 && end != null) continue
                 println("case $case: ${end ?: "TIMED OUT"} in $ms ms; direct high ${high.get() / 1024} KiB, left ${direct.memoryUsed / 1024} KiB")
                 if (audit != null && case % 50 == 0) println("AUDIT after case $case: ${audit.live.size} buffers outstanding\n" + audit.report())
             }
