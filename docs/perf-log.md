@@ -19,7 +19,7 @@ JVM. The A/B alternates one JVM of each side, five pairs, three rounds of 1 s a 
 Memory: `AutobahnClientTest` samples `BufferPoolMXBean("direct")` every 2 ms while a case runs; `AUTOBAHN_AUDIT=1` tracks every buffer the connection
 takes from the injected factory by allocation site; `AUTOBAHN_JVM_ARGS=-XX:MaxDirectMemorySize=<n>m`, `AUTOBAHN_COMPRESSION=off`, `AUTOBAHN_QUIET=1`.
 All 517 cases at a 64 MiB limit with permessage-deflate: passes. High-water mark by case group (MiB): 1: 3, 2: 3, 3: 4, 4: 4, 5: 6, 6: 15, 7: 17, 9: 60
-(large messages; falls back to 20 after a collection), 10: 21, 12: 27, 13: 35. Cases 1-300 (no deflate agent change) pass at a limit of 8 MiB and of 4 MiB
+(large messages; falls back to 20 after a collection), 10: 21, 12: 27, 13: 35. Cases 1-300 with deflate pass at a limit of 8 MiB and of 4 MiB
 (plateau 3.5 MiB). Groups 9 (cases 247-301, up to 16 MiB messages) pass at 40 MiB with and without deflate and fail at 24 MiB, where the single
 16 MiB `Inbox.appendHeld` growth cannot fit beside the 8 MiB buffer it replaces: the need follows the size of the largest message. Groups 12-13
 (cases 302-517, deflate) pass at 24 MiB. Buffers taken from the injected factory: 0 outstanding after every case (audit).
