@@ -155,6 +155,10 @@ tasks.withType<Test>().configureEach {
     System.getenv("AUTOBAHN_AGENT")?.let { environment("AUTOBAHN_AGENT", it) }
     System.getenv("AUTOBAHN_CASES")?.let { environment("AUTOBAHN_CASES", it) }
     System.getenv().filterKeys { it.startsWith("AUTOBAHN_") }.forEach { (k, v) -> environment(k, v) }
+    // Gradle does not track a test's environment or system properties, so a second Autobahn run that differs only in
+    // AUTOBAHN_TAKEOVER (or -PintegrationTests) was reported UP-TO-DATE and never ran. Declare each as an input.
+    inputs.property("integrationTests", project.hasProperty("integrationTests"))
+    System.getenv().filterKeys { it.startsWith("AUTOBAHN_") }.forEach { (k, v) -> inputs.property("env.$k", v) }
     maxHeapSize = "1g"
     // Integration runs only: extra JVM flags for the test JVM, e.g. -XX:MaxDirectMemorySize=64m.
     System.getenv("AUTOBAHN_JVM_ARGS")?.let { jvmArgs(it.split(" ").filter(String::isNotBlank)) }
