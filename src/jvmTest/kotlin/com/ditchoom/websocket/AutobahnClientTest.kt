@@ -36,6 +36,7 @@ class AutobahnClientTest {
     private val host = System.getenv("AUTOBAHN_HOST") ?: "::1"
     private val reset = System.getenv("AUTOBAHN_TAKEOVER") == "reset"
     private val agent = System.getenv("AUTOBAHN_AGENT") ?: if (reset) "$AGENT-reset" else AGENT
+
     /** Every buffer the connection allocates and whether it was freed, by allocation site: `AUTOBAHN_AUDIT=1` prints what is left after each case. */
     private class Audit(
         private val inner: BufferFactory,
@@ -55,9 +56,13 @@ class AutobahnClientTest {
         ): PlatformBuffer {
             val b = inner.allocate(size, byteOrder)
             val site =
-                Throwable().stackTrace.asSequence().drop(2)
+                Throwable()
+                    .stackTrace
+                    .asSequence()
+                    .drop(2)
                     .filter { !it.className.startsWith("com.ditchoom.buffer") }
-                    .take(4).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                    .take(4)
+                    .joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
             val counted = Counted(b, this)
             live[counted] = Live(counted, site, size.inWholeBytes)
             return counted
@@ -83,7 +88,11 @@ class AutobahnClientTest {
         }
 
         fun report(): String =
-            live.values.groupBy { it.site }.entries.sortedByDescending { e -> e.value.sumOf { it.size } }.take(6)
+            live.values
+                .groupBy { it.site }
+                .entries
+                .sortedByDescending { e -> e.value.sumOf { it.size } }
+                .take(6)
                 .joinToString("\n") { (site, all) -> "    ${all.size} buffers ${all.sumOf { it.size } / 1024} KiB at $site" }
     }
 
@@ -150,8 +159,14 @@ class AutobahnClientTest {
                 val ms = (System.nanoTime() - started) / 1_000_000
                 if (end == null) stuck += case
                 if (quiet && case % 50 != 0 && end != null) continue
-                println("case $case: ${end ?: "TIMED OUT"} in $ms ms; direct high ${high.get() / 1024} KiB, left ${direct.memoryUsed / 1024} KiB")
-                if (audit != null && case % 50 == 0) println("AUDIT after case $case: ${audit.live.size} buffers outstanding\n" + audit.report())
+                println(
+                    "case $case: ${end ?: "TIMED OUT"} in $ms ms; direct high ${high.get() / 1024} KiB, left ${direct.memoryUsed / 1024} KiB",
+                )
+                if (audit != null &&
+                    case % 50 == 0
+                ) {
+                    println("AUDIT after case $case: ${audit.live.size} buffers outstanding\n" + audit.report())
+                }
             }
             sampler.interrupt()
             audit?.let { println("AUDIT outstanding after the run:\n" + it.report()) }

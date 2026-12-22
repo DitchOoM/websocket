@@ -14,6 +14,22 @@ Say what was not measured. No host names or addresses.
 small (64 B) and large (64 KiB), text and binary, UTF-8 check on and skipped; ns per message, one thread, the cells interleaved inside a
 JVM. The A/B alternates one JVM of each side, five pairs, three rounds of 1 s a cell after warm-up.
 
+## 2026-12-21: direct memory over the Autobahn client suite (JVM, native wstest server)
+
+Memory: `AutobahnClientTest` samples `BufferPoolMXBean("direct")` every 2 ms while a case runs; `AUTOBAHN_AUDIT=1` tracks every buffer the connection
+takes from the injected factory by allocation site; `AUTOBAHN_JVM_ARGS=-XX:MaxDirectMemorySize=<n>m`, `AUTOBAHN_COMPRESSION=off`, `AUTOBAHN_QUIET=1`.
+All 517 cases at a 64 MiB limit with permessage-deflate: passes. High-water mark by case group (MiB): 1: 3, 2: 3, 3: 4, 4: 4, 5: 6, 6: 15, 7: 17, 9: 60
+(large messages; falls back to 20 after a collection), 10: 21, 12: 27, 13: 35. Cases 1-300 (no deflate agent change) pass at a limit of 8 MiB and of 4 MiB
+(plateau 3.5 MiB). Groups 9 (cases 247-301, up to 16 MiB messages) pass at 40 MiB with and without deflate and fail at 24 MiB, where the single
+16 MiB `Inbox.appendHeld` growth cannot fit beside the 8 MiB buffer it replaces: the need follows the size of the largest message. Groups 12-13
+(cases 302-517, deflate) pass at 24 MiB. Buffers taken from the injected factory: 0 outstanding after every case (audit).
+What grows with the number of connections is the direct-memory total between cases, about 52 KiB a connection (1.4 MiB at case 1, 8.7 MiB at case 100, 34 MiB
+at case 517 with no limit); under a limit it stops at the limit and nothing fails, so it is memory the JDK reclaims at a collection, not memory still held
+(it is not buffers of the injected factory: the audit lists none). Not measured: which allocation that is (the JDK's thread-local temporary buffers or the
+transport's own slabs are the candidates), and the old client. A direct-memory limit with no collection to trigger (a pool that is never collected) would turn it
+into an out-of-memory error, which is what the alien run of the old client showed.
+Rig: Apple M5 Ultra (Studio), JDK 25, socket a10 snapshot 5.0.0-a10-SNAPSHOT, buffer 7.0.0-alpha09.
+
 ## 2026-12-21: text decodes with the buffer library's `Utf8Checked` proof instead of validating a second time (buffer 7.0.0-alpha09)
 
 Perf: the String decode of a checked text message, `revalidate` (strict read, the bytes validated again) -> `proof` (`readText(proof)`, nothing
