@@ -1,6 +1,11 @@
 package com.ditchoom.websocket
 
 import com.ditchoom.address.Dial
+import com.ditchoom.buffer.BufferFactory
+import com.ditchoom.buffer.BufferWrapper
+import com.ditchoom.buffer.ByteCount
+import com.ditchoom.buffer.ByteOrder
+import com.ditchoom.buffer.PlatformBuffer
 import com.ditchoom.sansio.Limits
 import com.ditchoom.tcp.TcpConnection
 import com.ditchoom.tcp.TcpOptions
@@ -31,7 +36,60 @@ class AutobahnClientTest {
     private val host = System.getenv("AUTOBAHN_HOST") ?: "::1"
     private val reset = System.getenv("AUTOBAHN_TAKEOVER") == "reset"
     private val agent = System.getenv("AUTOBAHN_AGENT") ?: if (reset) "$AGENT-reset" else AGENT
-    private val transport = TcpConnection.transport(Dial(host, 9001), TransportConfig.Default, options = TcpOptions.Default.withNoDelay())
+    /** Every buffer the connection allocates and whether it was freed, by allocation site: `AUTOBAHN_AUDIT=1` prints what is left after each case. */
+    private class Audit(
+        private val inner: BufferFactory,
+    ) : BufferFactory {
+        class Live(
+            val buffer: PlatformBuffer,
+            val site: String,
+            val size: Long,
+        )
+
+        val live = java.util.concurrent.ConcurrentHashMap<Any, Live>()
+        override val allocatesNativeMemory: Boolean get() = inner.allocatesNativeMemory
+
+        override fun allocate(
+            size: ByteCount,
+            byteOrder: ByteOrder,
+        ): PlatformBuffer {
+            val b = inner.allocate(size, byteOrder)
+            val site =
+                Throwable().stackTrace.asSequence().drop(2)
+                    .filter { !it.className.startsWith("com.ditchoom.buffer") }
+                    .take(4).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+            val counted = Counted(b, this)
+            live[counted] = Live(counted, site, size.inWholeBytes)
+            return counted
+        }
+
+        @Suppress("NoByteArrayInProd")
+        override fun wrap(
+            array: ByteArray,
+            byteOrder: ByteOrder,
+        ): PlatformBuffer = inner.wrap(array, byteOrder)
+
+        class Counted(
+            val inner: PlatformBuffer,
+            val owner: Audit,
+        ) : PlatformBuffer by inner,
+            BufferWrapper {
+            override fun wrapped(): PlatformBuffer = inner
+
+            override fun freeNativeMemory() {
+                owner.live.remove(this)
+                inner.freeNativeMemory()
+            }
+        }
+
+        fun report(): String =
+            live.values.groupBy { it.site }.entries.sortedByDescending { e -> e.value.sumOf { it.size } }.take(6)
+                .joinToString("\n") { (site, all) -> "    ${all.size} buffers ${all.sumOf { it.size } / 1024} KiB at $site" }
+    }
+
+    private val audit = if (System.getenv("AUTOBAHN_AUDIT") == "1") Audit(TransportConfig.Default.bufferFactory) else null
+    private val config = audit?.let { TransportConfig.Default.withBufferFactory(it) } ?: TransportConfig.Default
+    private val transport = TcpConnection.transport(Dial(host, 9001), config, options = TcpOptions.Default.withNoDelay())
     private val compression =
         if (System.getenv("AUTOBAHN_COMPRESSION") == "off") {
             WsCompression.Off
@@ -91,8 +149,10 @@ class AutobahnClientTest {
                 val ms = (System.nanoTime() - started) / 1_000_000
                 if (end == null) stuck += case
                 println("case $case: ${end ?: "TIMED OUT"} in $ms ms; direct high ${high.get() / 1024} KiB, left ${direct.memoryUsed / 1024} KiB")
+                if (audit != null && case % 50 == 0) println("AUDIT after case $case: ${audit.live.size} buffers outstanding\n" + audit.report())
             }
             sampler.interrupt()
+            audit?.let { println("AUDIT outstanding after the run:\n" + it.report()) }
             WebSocket.connect(transport, request("/updateReports?agent=$agent")) { ws -> ws.readEach { } }
             assertTrue(stuck.isEmpty(), "cases that never ended: $stuck")
             val verdicts = readVerdicts()
