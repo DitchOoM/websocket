@@ -29,7 +29,8 @@ import kotlin.test.assertEquals
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TextSharesTest {
-    private val pool = BufferPool(ThreadingMode.MultiThreaded, maxPoolSize = 8, defaultBufferSize = 64.bytes, factory = BufferFactory.Default)
+    private val pool =
+        BufferPool(ThreadingMode.MultiThreaded, maxPoolSize = 8, defaultBufferSize = 64.bytes, factory = BufferFactory.Default)
 
     private fun out(): Long = pool.stats().let { it.poolMisses - it.currentPoolSize }
 

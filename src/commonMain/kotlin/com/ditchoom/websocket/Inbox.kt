@@ -421,14 +421,20 @@ internal class Inbox(
         var proof: Utf8Checked = Utf8Checked.Empty
 
         override fun text(): String {
-            val view = bytes.slice()
-            val n = view.remaining()
-            // A text message is one decode: the carrier checked its bytes as they arrived and the buffer library's proof says so, so the
-            // decode neither validates nor looks for a substitute. Under a tolerated check nothing was inspected and the lenient read
-            // repairs what it finds. A binary message keeps the strict read.
-            if (kind != WsKind.Text) return view.readText(n, Utf8.Strict)
-            if (check !== WsTextCheck.Checked) return view.readText(n, Utf8.Lenient)
-            return view.readText(provenBytes(n))
+            // Read in place and put back where it was, so the message can be read again: a slice of the bytes would hold a share of a
+            // pooled run that nobody frees.
+            val at = bytes.position()
+            val n = bytes.remaining()
+            try {
+                // A text message is one decode: the carrier checked its bytes as they arrived and the buffer library's proof says so, so
+                // the decode neither validates nor looks for a substitute. Under a tolerated check nothing was inspected and the lenient
+                // read repairs what it finds. A binary message keeps the strict read.
+                if (kind != WsKind.Text) return bytes.readText(n, Utf8.Strict)
+                if (check !== WsTextCheck.Checked) return bytes.readText(n, Utf8.Lenient)
+                return bytes.readText(provenBytes(n))
+            } finally {
+                bytes.position(at)
+            }
         }
 
         override fun utf8(): WsTextBytes {

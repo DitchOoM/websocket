@@ -28,10 +28,14 @@ public class Utf8Bytes internal constructor(
 ) {
     /** The bytes as a String, by one decode. */
     public fun text(): String {
-        val view = bytes.slice()
-        // The buffer library's proof says these bytes were checked: the decode neither validates nor looks for a substitute, so it is the
-        // only pass over them.
-        return view.readText(proof)
+        // Read in place and put back where it was (a slice would hold a share of a pooled run that nobody frees). The buffer library's
+        // proof says these bytes were checked: the decode neither validates nor looks for a substitute, so it is the only pass over them.
+        val at = bytes.position()
+        try {
+            return bytes.readText(proof)
+        } finally {
+            bytes.position(at)
+        }
     }
 
     override fun toString(): String = "Utf8Bytes(${bytes.remaining()} bytes)"
