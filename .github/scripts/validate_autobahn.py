@@ -6,9 +6,11 @@ that run a prebuilt Kotlin/Native test binary directly (no Gradle to run the fin
 
   usage: validate_autobahn.py <AGENT>   e.g. validate_autobahn.py LinuxX64
 
-Requires the fuzzingserver to be running on localhost:9001. By default the report is read from
+Requires the fuzzingserver to be running on localhost:$AUTOBAHN_PORT (default 9001; the start
+scripts choose a free port and export it). By default the report is read from
 the `fuzzingserver` docker container; set AUTOBAHN_REPORTS_DIR to read <dir>/clients/index.json
-from the host instead (natively-run wstest, no container).
+from the host instead (natively-run wstest, no container). AUTOBAHN_CONTAINER names the container
+(default `fuzzingserver`), CONTAINER_RUNTIME the runtime (default `docker`).
 """
 import base64
 import json
@@ -19,7 +21,9 @@ import sys
 import time
 
 
-def flush(agent, host="localhost", port=9001):
+def flush(agent, host="localhost", port=None):
+    if port is None:
+        port = int(os.environ.get("AUTOBAHN_PORT", "9001"))
     """Poke /updateReports so the fuzzingserver materializes index.json (WS upgrade + close)."""
     try:
         s = socket.create_connection((host, port), timeout=10)
@@ -60,7 +64,13 @@ def read_index():
         except (OSError, ValueError) as e:
             sys.exit(f"could not read {path}: {e}")
     out = subprocess.run(
-        ["docker", "exec", "fuzzingserver", "cat", "/reports/clients/index.json"],
+        [
+            os.environ.get("CONTAINER_RUNTIME", "docker"),
+            "exec",
+            os.environ.get("AUTOBAHN_CONTAINER", "fuzzingserver"),
+            "cat",
+            "/reports/clients/index.json",
+        ],
         capture_output=True,
         text=True,
     )

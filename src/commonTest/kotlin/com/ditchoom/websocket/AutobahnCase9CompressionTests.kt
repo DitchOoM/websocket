@@ -5,7 +5,7 @@ import kotlin.test.Test
 class AutobahnCase9CompressionTests {
     @Test
     fun category9_text() =
-        runHeavyCompressionTest {
+        runAutobahnTest {
             // 9.1: Large text (single message echo)
             for (case in 247..252) echoMessageAndClose(case, requestCompression = true)
             // 9.3: Fragmented text 4MB
@@ -16,7 +16,7 @@ class AutobahnCase9CompressionTests {
 
     @Test
     fun category9_binary() =
-        runHeavyCompressionTest {
+        runAutobahnTest {
             // 9.2: Large binary (single message echo)
             for (case in 253..258) echoBinaryMessageAndClose(case, requestCompression = true)
             // 9.4: Fragmented binary 4MB
@@ -27,14 +27,14 @@ class AutobahnCase9CompressionTests {
 
     @Test
     fun category9_text_latency() =
-        runHeavyCompressionTest {
+        runAutobahnTest {
             // 9.7: 1000 text messages, varying sizes
             for (case in 289..294) echoMessageAndClose(case, 1000, requestCompression = true)
         }
 
     @Test
     fun category9_binary_latency() =
-        runHeavyCompressionTest {
+        runAutobahnTest {
             // 9.8: 1000 binary messages, varying sizes
             for (case in 295..300) echoBinaryMessageAndClose(case, 1000, requestCompression = true)
         }

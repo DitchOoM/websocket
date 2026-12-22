@@ -43,16 +43,28 @@ else
 fi
 echo "using container runtime: $RUNTIME, image: $AUTOBAHN_IMAGE"
 
-mkdir -p .docker/reports/clients
+# One container per checkout (name from the checkout path) and a host port the runtime chooses, so
+# two runs on one machine (second checkout, parallel CI job) never collide on name or port.
+# AUTOBAHN_CONTAINER_NAME / AUTOBAHN_REPORTS_DIR override the name and the reports bind mount.
+CONTAINER="${AUTOBAHN_CONTAINER_NAME:-fuzzingserver-$(printf '%s' "$PWD" | cksum | cut -d' ' -f1)}"
+REPORTS="${AUTOBAHN_REPORTS_DIR:-$PWD/.docker/reports}"
+mkdir -p "$REPORTS/clients"
 
-"$RUNTIME" rm -f fuzzingserver >/dev/null 2>&1 || true
+"$RUNTIME" rm -f "$CONTAINER" >/dev/null 2>&1 || true
 
 # Flags mirror build.gradle.kts AutobahnDockerTask (proven config): 8G memory for the compression
 # cases, image default CMD runs `wstest -m fuzzingserver -s /config/fuzzingserver.json`.
-RUN_ARGS=(run -d --rm --name fuzzingserver
-  -p 9001:9001
-  -v "$PWD/.docker/config:/config"
-  -v "$PWD/.docker/reports:/reports")
+# The fuzzingserver answers HTTP 400 to any handshake whose Host header port differs from the port
+# in its spec's `url`, so a runtime-chosen host port would be refused. Pick a free port here and use
+# the SAME number inside and outside the container: generate a spec with it and publish PORT:PORT.
+PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("", 0)); print(s.getsockname()[1])')
+CONFIG_DIR="$REPORTS/config"
+mkdir -p "$CONFIG_DIR"
+sed "s#ws://127.0.0.1:9001#ws://127.0.0.1:$PORT#" .docker/config/fuzzingserver.json > "$CONFIG_DIR/fuzzingserver.json"
+RUN_ARGS=(run -d --rm --name "$CONTAINER"
+  -p "$PORT:$PORT"
+  -v "$CONFIG_DIR:/config"
+  -v "$REPORTS:/reports")
 
 case "$RUNTIME" in
   container)
@@ -73,21 +85,41 @@ esac
 
 "$RUNTIME" "${RUN_ARGS[@]}" "$AUTOBAHN_IMAGE"
 
-# Wait until wstest actually SERVES on 9001. The runtime's port proxy binds the host port
-# instantly — before the server inside is listening — so a plain TCP check races and the first
+echo "fuzzingserver container $CONTAINER listening on host port $PORT"
+
+container_running() {
+  case "$RUNTIME" in
+    container) "$RUNTIME" list 2>/dev/null | awk '{print $1}' | grep -qx "$CONTAINER" ;;
+    *) [ -n "$("$RUNTIME" ps -q --filter "name=^${CONTAINER}$" 2>/dev/null)" ] ;;
+  esac
+}
+
+# Wait until wstest actually SERVES on $PORT. The runtime's port proxy binds the host port
+# instantly - before the server inside is listening - so a plain TCP check races and the first
 # client connect gets "Connection reset". Poll for a real HTTP response instead (mirrors
-# AutobahnDockerTask.isServerReady).
-for _ in $(seq 1 60); do
-  code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://localhost:9001" 2>/dev/null || echo 000)
+# AutobahnDockerTask.isServerReady). This is a readiness poll, not a deadline: it keeps going
+# while the container is alive and fails as soon as the container has exited.
+while true; do
+  code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://localhost:$PORT" 2>/dev/null || echo 000)
   case "$code" in
     2??|3??|4??)
       echo "fuzzingserver is ready (HTTP $code)"
+      # Hand the port + container to later steps / validators / the test binary.
+      echo "AUTOBAHN_PORT=$PORT"
+      echo "AUTOBAHN_CONTAINER=$CONTAINER"
+      if [ -n "${GITHUB_ENV:-}" ]; then
+        {
+          echo "AUTOBAHN_PORT=$PORT"
+          echo "AUTOBAHN_CONTAINER=$CONTAINER"
+          echo "CONTAINER_RUNTIME=$RUNTIME"
+        } >> "$GITHUB_ENV"
+      fi
       exit 0
       ;;
   esac
+  if ! container_running; then
+    echo "fuzzingserver exited before it became ready" >&2
+    exit 1
+  fi
   sleep 1
 done
-
-echo "fuzzingserver did not become ready" >&2
-"$RUNTIME" logs fuzzingserver >&2 || true
-exit 1

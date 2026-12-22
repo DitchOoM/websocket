@@ -12,6 +12,11 @@ name: "Autobahn Conformance"
 #     and validates with .github/scripts/validate_autobahn.py. Apple (macOS arm64) builds and runs
 #     its kexe on one runner against a natively installed fuzzingserver (no VM or container).
 #
+# Ports and time limits: the fuzzingserver's host port is chosen by the container runtime (or by
+# start_fuzzingserver_native.sh) and handed to the tests/validators as AUTOBAHN_PORT, so concurrent
+# runs on one machine never collide. The jobs' `timeout-minutes` are only an outer bound; a stalled
+# run is caught earlier by the tests' no-progress watchdog (runAutobahnTest in AutobahnProgress.kt).
+#
 # Every job uploads its fuzzingserver report (.docker/reports/clients) as an artifact.
 
 on:
@@ -382,28 +387,12 @@ jobs:
       - name: Link macosArm64 test binary
         run: ./gradlew linkDebugTestMacosArm64 --no-build-cache
       - name: Start fuzzingserver (native)
-        run: |
-          mkdir -p .docker/reports/clients
-          # Run from .docker so the config's relative outdir (./reports/clients) lands in
-          # .docker/reports/clients — the same place the container bind-mount puts it.
-          cd .docker
-          nohup "$AUTOBAHN_PY27/bin/wstest" -m fuzzingserver -s config/fuzzingserver.json \
-            > reports/fuzzingserver.log 2>&1 &
-          for _ in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' http://localhost:9001 || echo 000)
-            case "$code" in
-              2??|3??|4??) echo "fuzzingserver is ready (HTTP $code)"; exit 0 ;;
-            esac
-            sleep 1
-          done
-          echo "fuzzingserver did not become ready" >&2
-          cat reports/fuzzingserver.log >&2
-          exit 1
+        # Free port + report dir chosen by the script; AUTOBAHN_PORT / AUTOBAHN_REPORTS_DIR /
+        # AUTOBAHN_PID go to $GITHUB_ENV for the steps below.
+        run: bash .github/scripts/start_fuzzingserver_native.sh "$AUTOBAHN_PY27/bin/wstest" .docker/reports
       - name: Run Autobahn (macosArm64)
         run: ./build/bin/macosArm64/debugTest/test.kexe "--ktest_gradle_filter=$AUTOBAHN_FILTER"
       - name: Validate results (macOS agent)
-        env:
-          AUTOBAHN_REPORTS_DIR: .docker/reports
         run: python3 .github/scripts/validate_autobahn.py macOS
       - name: Upload report
         if: always()
@@ -430,7 +419,7 @@ jobs:
 
   # ---------------------------------------------------------------------------------- Android
   # Emulator on an ubuntu runner (Docker is native here). connectedDebugAndroidTest is wired to
-  # start the fuzzingserver, adb-reverse :9001, and validate the "Android" agent. The instrumented
+  # start the fuzzingserver, adb-reverse the device's :9001 to the server's dynamic host port, and validate the "Android" agent. The instrumented
   # build raises minSdk to 34 (-PinstrumentedTestsMinSdk34, so D8 emits a dex version allowing spaces
   # in Kotlin backtick test names), so the emulator API must be >= 34 to be a compatible device.
   android:
@@ -484,9 +473,11 @@ jobs:
           # connectedAndroidTest ignores Gradle's `--tests` glob, so exclude the non-Autobahn
           # integration classes via the instrumentation runner's notClass arg: PublicWssValidationTest
           # hits flaky public endpoints (echo.websocket.org/hivemq); WebSocketTests targets 127.0.0.1,
-          # which on the emulator is the device itself (only :9001 is adb-reversed to the fuzzingserver).
+          # which on the emulator is the device itself (only the device's :9001 is adb-reversed to the fuzzingserver).
           script: |
             set +e
+            # Wait for boot + a responding package manager (one script: the action runs `script:` lines separately).
+            bash .github/scripts/wait_for_emulator.sh
             # STREAM logcat to a file BEFORE the tests run — do NOT rely on a post-mortem `logcat -d`.
             # A process-wide OOM (the case-9 read-buffer-pool OOM) crashes the instrumented app on a
             # background dispatcher and the runner tears the emulator down ~1s after BUILD FAILED, so a

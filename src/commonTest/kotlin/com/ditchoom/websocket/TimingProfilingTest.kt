@@ -2,6 +2,7 @@ package com.ditchoom.websocket
 
 import agentName
 import autobahnHost
+import autobahnPort
 import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.Charset
 import com.ditchoom.buffer.Default
@@ -130,7 +131,7 @@ class TimingProfilingTest {
             val connectionOptions =
                 WebSocketConnectionOptions(
                     name = autobahnHost(),
-                    port = 9001,
+                    port = autobahnPort(),
                     websocketEndpoint = "/runCase?case=302&agent=${agentName()}",
                     requestCompression = true,
                 )
@@ -184,7 +185,7 @@ class TimingProfilingTest {
             val connectionOptions =
                 WebSocketConnectionOptions(
                     name = autobahnHost(),
-                    port = 9001,
+                    port = autobahnPort(),
                     websocketEndpoint = "/runCase?case=302&agent=${agentName()}",
                     requestCompression = false, // NO compression
                 )

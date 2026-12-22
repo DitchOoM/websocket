@@ -5,7 +5,7 @@ import kotlin.test.Test
 class AutobahnCase5ControlFrameTests {
     @Test
     fun category5() =
-        runTestNoTimeSkipping {
+        runAutobahnTest {
             // 5.1-5.2: Fragmented control frames (protocol error)
             prepareConnection(45)
             prepareConnection(46)

@@ -1,4 +1,6 @@
 import org.gradle.api.DefaultTask
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.TaskAction
 import org.gradle.workers.WorkAction
 import org.gradle.workers.WorkParameters
@@ -8,27 +10,66 @@ import java.net.HttpURLConnection
 import java.net.URL
 import javax.inject.Inject
 
+/**
+ * Where the running fuzzingserver is, handed from [AutobahnDockerTask] to the test and validation
+ * tasks through `build/autobahn/server.properties` (the host port is chosen by the container
+ * runtime, so it is only known once the container is up).
+ */
+object AutobahnServerState {
+    fun file(projectDir: File): File = File(projectDir, "build/autobahn/server.properties")
+
+    fun write(projectDir: File, host: String, port: Int, container: String, runtime: String, reportsDir: File) {
+        val f = file(projectDir)
+        f.parentFile.mkdirs()
+        f.writeText(
+            "host=$host\nport=$port\ncontainer=$container\nruntime=$runtime\nreportsDir=${reportsDir.absolutePath}\n"
+        )
+    }
+
+    fun read(projectDir: File): Map<String, String> {
+        val f = file(projectDir)
+        if (!f.exists()) return emptyMap()
+        return f.readLines().filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+    }
+}
+
 abstract class AutobahnDockerTask : DefaultTask() {
     @Inject
     abstract fun getWorkerExecutor(): WorkerExecutor
+
+    /** Host port the fuzzingserver listens on (same number inside and outside the container). */
+    @get:Input
+    abstract val port: Property<Int>
 
     @TaskAction
     fun runDocker() {
         val workQueue = getWorkerExecutor().noIsolation()
         workQueue.submit(AutobahnDockerContainer::class.java) { parameters ->
             parameters.projectDir = project.projectDir
+            parameters.port = port.get()
         }
     }
 }
 
 interface AutobahnDockerParams : WorkParameters {
     var projectDir: File
+    var port: Int
 }
 
 abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
     override fun execute() {
-        val containerName = "fuzzingserver"
-        val port = 9001
+        // One container per checkout (name derived from the project path): a second checkout, or a
+        // second CI job on the same machine, gets its own container and its own host port instead
+        // of removing this one. AUTOBAHN_CONTAINER_NAME / AUTOBAHN_REPORTS_DIR override both.
+        val containerName =
+            System.getenv("AUTOBAHN_CONTAINER_NAME")
+                ?: "fuzzingserver-" + Integer.toHexString(parameters.projectDir.absolutePath.hashCode())
+        val reportsRoot = System.getenv("AUTOBAHN_REPORTS_DIR")?.let { File(it) }
+            ?: File(parameters.projectDir, ".docker/reports")
+        AutobahnServerState.file(parameters.projectDir).delete()
+        // Port of an already-running remote server (AUTOBAHN_HOST); the local container's port is
+        // chosen by the runtime below.
+        val remotePort = parameters.port
         val remoteHost = System.getenv("AUTOBAHN_HOST")
         // Image + runtime overrides, mirroring .github/scripts/start_fuzzingserver.sh.
         // AUTOBAHN_IMAGE selects the multi-arch Alpine image built from .docker/autobahn
@@ -38,8 +79,9 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
         val runtime = System.getenv("CONTAINER_RUNTIME") ?: "docker"
 
         // Check if remote server is available first (e.g., tailscale host)
-        if (!remoteHost.isNullOrEmpty() && isServerReady(remoteHost, port)) {
-            println("Using remote Autobahn server at $remoteHost:$port")
+        if (!remoteHost.isNullOrEmpty() && isServerReady(remoteHost, remotePort)) {
+            println("Using remote Autobahn server at $remoteHost:$remotePort")
+            AutobahnServerState.write(parameters.projectDir, remoteHost, remotePort, "", runtime, reportsRoot)
             return
         }
 
@@ -62,7 +104,8 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
         } catch (e: Exception) { /* container may not exist */ }
 
         // 2. Clean stale reports (files owned by root from Docker bind mount)
-        val reportsDir = "${parameters.projectDir.absolutePath}/.docker/reports"
+        reportsRoot.mkdirs()
+        val reportsDir = reportsRoot.absolutePath
         try {
             val cleanProcess = ProcessBuilder(
                 runtime, "run", "--rm",
@@ -79,8 +122,7 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
 
         // 3. Start fresh container
         println("Starting Autobahn fuzzing server...")
-        println("  config: ${parameters.projectDir.absolutePath}/.docker/config:/config")
-        println("  reports: ${parameters.projectDir.absolutePath}/.docker/reports:/reports")
+                println("  reports: $reportsDir:/reports")
 
         // Start the container in detached mode with memory limits, mirroring
         // .github/scripts/start_fuzzingserver.sh: the PyPy-based crossbario image keeps the
@@ -96,11 +138,22 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
             } else {
                 listOf("--memory=$memory", "--memory-swap=$memorySwap")
             }
+        // The fuzzingserver rejects any handshake whose Host header port differs from the port in its
+        // spec's `url` ("port N in HTTP Host header does not match server listening port", HTTP 400),
+        // so a runtime-chosen host port that differs from the container's would be refused. The port is
+        // fixed at configuration time (parameters.port); use that same number on both sides: write a spec with it and
+        // publish port:port.
+        val port = parameters.port
+        val configDir = File(parameters.projectDir, "build/autobahn/config")
+        configDir.mkdirs()
+        File(parameters.projectDir, ".docker/config/fuzzingserver.json").readText()
+            .replace("ws://127.0.0.1:9001", "ws://127.0.0.1:$port")
+            .let { File(configDir, "fuzzingserver.json").writeText(it) }
         val process = ProcessBuilder(
             listOf(runtime, "run", "-d", "--rm") + memoryArgs + listOf(
-                "-v", "${parameters.projectDir.absolutePath}/.docker/config:/config",
-                "-v", "${parameters.projectDir.absolutePath}/.docker/reports:/reports",
-                "-p", "$port:9001",
+                "-v", "${configDir.absolutePath}:/config",
+                "-v", "$reportsDir:/reports",
+                "-p", "$port:$port",
                 "--name", containerName,
                 image
             )
@@ -114,16 +167,25 @@ abstract class AutobahnDockerContainer : WorkAction<AutobahnDockerParams> {
             println("Warning: Docker container may have failed to start: $output")
         }
 
-        // Wait for server to be ready
-        val maxWaitSeconds = 30
-        val startTime = System.currentTimeMillis()
+        // Wait until wstest SERVES (the runtime's port proxy binds the host port before the server
+        // inside listens, so a TCP connect is not enough: poll for a real HTTP response). Readiness,
+        // not a deadline: keep polling while the container is alive, fail as soon as it has exited.
         while (!isServerReady("127.0.0.1", port)) {
-            if (System.currentTimeMillis() - startTime > maxWaitSeconds * 1000) {
-                throw RuntimeException("Autobahn server failed to start within $maxWaitSeconds seconds")
+            if (!isContainerRunning(runtime, containerName)) {
+                throw RuntimeException("Autobahn container $containerName exited before it became ready")
             }
             Thread.sleep(500)
         }
-        println("Autobahn fuzzing server is ready on port $port")
+        AutobahnServerState.write(parameters.projectDir, "127.0.0.1", port, containerName, runtime, reportsRoot)
+        println("Autobahn fuzzing server is ready on port $port (container $containerName)")
+    }
+
+    private fun isContainerRunning(runtime: String, container: String): Boolean {
+        val args = if (runtime == "container") listOf(runtime, "list") else listOf(runtime, "ps", "--format", "{{.Names}}")
+        val p = ProcessBuilder(args).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        return out.lineSequence().any { line -> line.trim().split(Regex("\\s+")).firstOrNull() == container }
     }
 
     private fun isServerReady(host: String, port: Int): Boolean {

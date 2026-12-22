@@ -6,8 +6,8 @@ import kotlin.test.Test
  * Autobahn Category 12: Compression with context takeover.
  *
  * All subcategories echo 1000 messages with compression enabled.
- * Tests are batched in groups of 6 cases to stay within the 600s timeout
- * on Linux K/N (which is ~2-3x slower than JVM for compression).
+ * Tests are batched in groups of 6 cases; progress (not wall-clock time) bounds each run, see
+ * [runAutobahnTest].
  *
  * Subcategories:
  * - 12.1 (302-319): Text echo, context takeover
@@ -18,12 +18,12 @@ import kotlin.test.Test
  */
 class AutobahnCase12CompressionTests {
     private fun textBatch(caseRange: IntRange) =
-        runHeavyCompressionTest {
+        runAutobahnTest {
             for (case in caseRange) echoMessageAndClose(case, 1000, requestCompression = true)
         }
 
     private fun binaryBatch(caseRange: IntRange) =
-        runHeavyCompressionTest {
+        runAutobahnTest {
             for (case in caseRange) echoBinaryMessageAndClose(case, 1000, requestCompression = true)
         }
 

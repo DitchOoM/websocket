@@ -6,3 +6,6 @@ actual fun agentName(): String = "macOS"
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun autobahnHost(): String = getenv("AUTOBAHN_HOST")?.toKString() ?: "localhost"
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun autobahnPort(): Int = getenv("AUTOBAHN_PORT")?.toKString()?.toIntOrNull() ?: 9001
