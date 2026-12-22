@@ -84,6 +84,7 @@ kotlin {
             languageSettings.optIn("com.ditchoom.sansio.ExperimentalSansIoApi")
             languageSettings.optIn("com.ditchoom.io.ExperimentalIoApi")
             languageSettings.optIn("com.ditchoom.http.ExperimentalHttpApi")
+            languageSettings.optIn("com.ditchoom.http.InternalHttpApi")
             languageSettings.optIn("kotlin.concurrent.atomics.ExperimentalAtomicApi")
         }
         commonMain.dependencies {
