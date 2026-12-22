@@ -204,11 +204,7 @@ class WsRetainedMemoryTest {
                     appendLine(
                         "  after all $many closed: direct before a collection ${closedRaw.direct - base.direct} B over baseline (${closedRaw.directCount - base.directCount} buffers), after: ${closedGc.direct - base.direct} B (${closedGc.directCount - base.directCount} buffers); heap after collection ${closedGc.heap - base.heap} B over baseline",
                     )
-                    appendLine(
-                        "  buffers taken from the injected factory and still live with $many open (per connection): ${audit.live.size / many.toDouble()} buffers, ${audit.live.values.sumOf {
-                            it.size
-                        } / many} B",
-                    )
+                    appendLine("  live buffers from the injected factory with $many open, by allocation site (per connection):")
                     appendLine(live)
                     appendLine("  largest holders by class, bytes per connection (instances per connection):")
                     for ((k, b, n) in top) appendLine("    %.0f B (%.2f) %s".format(b, n, k))
