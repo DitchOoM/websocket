@@ -21,10 +21,6 @@ val getNextVersion = project.extra["getNextVersion"] as (Boolean) -> Any
 project.version = getNextVersion(!isRunningOnGithub).toString()
 
 repositories {
-    // Maven Local only for the unreleased sans-io line (socket's 5.0 alphas): nothing else resolves from it.
-    mavenLocal {
-        content { includeVersionByRegex("com\\.ditchoom", ".*", ".*(-a10-SNAPSHOT)") }
-    }
     mavenCentral()
     google()
 }
