@@ -159,6 +159,8 @@ tasks.withType<Test>().configureEach {
     System.getenv("AUTOBAHN_AGENT")?.let { environment("AUTOBAHN_AGENT", it) }
     System.getenv("AUTOBAHN_CASES")?.let { environment("AUTOBAHN_CASES", it) }
     maxHeapSize = "1g"
+    // Integration runs only: extra JVM flags for the test JVM, e.g. -XX:MaxDirectMemorySize=64m.
+    System.getenv("AUTOBAHN_JVM_ARGS")?.let { jvmArgs(it.split(" ").filter(String::isNotBlank)) }
 }
 
 // --- Publishing ---

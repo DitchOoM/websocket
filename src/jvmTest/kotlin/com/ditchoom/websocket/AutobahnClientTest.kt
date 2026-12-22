@@ -10,6 +10,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.lang.management.BufferPoolMXBean
+import java.lang.management.ManagementFactory
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -30,7 +33,13 @@ class AutobahnClientTest {
     private val agent = System.getenv("AUTOBAHN_AGENT") ?: if (reset) "$AGENT-reset" else AGENT
     private val transport = TcpConnection.transport(Dial(host, 9001), TransportConfig.Default, options = TcpOptions.Default.withNoDelay())
     private val compression =
-        if (reset) PerMessageDeflate.Default.withClient(Takeover.Reset).withServer(Takeover.Reset) else PerMessageDeflate.Default
+        if (System.getenv("AUTOBAHN_COMPRESSION") == "off") {
+            WsCompression.Off
+        } else if (reset) {
+            PerMessageDeflate.Default.withClient(Takeover.Reset).withServer(Takeover.Reset)
+        } else {
+            PerMessageDeflate.Default
+        }
     private val hostField = if (':' in host) "[$host]:9001" else "$host:9001"
 
     private fun request(path: String) = WsRequest(hostField, path).withHandshakeWithin(30.seconds)
@@ -53,7 +62,22 @@ class AutobahnClientTest {
             val range =
                 System.getenv("AUTOBAHN_CASES")?.split('-')?.let { (a, b) -> a.toInt()..b.toInt() } ?: 1..count
             val stuck = mutableListOf<Int>()
+            val direct = ManagementFactory.getPlatformMXBeans(BufferPoolMXBean::class.java).first { it.name == "direct" }
+            val high = AtomicLong(0)
+            // The direct memory in use, sampled while a case runs: a case's high-water mark, and what is left when it ends.
+            val sampler =
+                Thread {
+                    while (!Thread.currentThread().isInterrupted) {
+                        val used = direct.memoryUsed
+                        high.updateAndGet { maxOf(it, used) }
+                        Thread.sleep(2)
+                    }
+                }.also {
+                    it.isDaemon = true
+                    it.start()
+                }
             for (case in range) {
+                high.set(direct.memoryUsed)
                 val started = System.nanoTime()
                 val end =
                     withTimeoutOrNull(CASE_LIMIT) {
@@ -66,8 +90,9 @@ class AutobahnClientTest {
                     }
                 val ms = (System.nanoTime() - started) / 1_000_000
                 if (end == null) stuck += case
-                println("case $case: ${end ?: "TIMED OUT"} in $ms ms")
+                println("case $case: ${end ?: "TIMED OUT"} in $ms ms; direct high ${high.get() / 1024} KiB, left ${direct.memoryUsed / 1024} KiB")
             }
+            sampler.interrupt()
             WebSocket.connect(transport, request("/updateReports?agent=$agent")) { ws -> ws.readEach { } }
             assertTrue(stuck.isEmpty(), "cases that never ended: $stuck")
             val verdicts = readVerdicts()
