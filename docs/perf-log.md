@@ -27,7 +27,7 @@ What grows with the number of connections is the direct-memory total between cas
 at case 517 with no limit); under a limit it stops at the limit and nothing fails, so it is memory the JDK reclaims at a collection, not memory still held
 (it is not buffers of the injected factory: the audit lists none). Not measured: which allocation that is (the JDK's thread-local temporary buffers or the
 transport's own slabs are the candidates), and the old client. A direct-memory limit with no collection to trigger (a pool that is never collected) would turn it
-into an out-of-memory error, which is what the alien run of the old client showed.
+into an out-of-memory error, the failure reported from alien for the old client is of that kind; not reproduced here.
 Rig: Apple M5 Ultra (Studio), JDK 25, socket a10 snapshot 5.0.0-a10-SNAPSHOT, buffer 7.0.0-alpha09.
 
 ## 2026-12-21: text decodes with the buffer library's `Utf8Checked` proof instead of validating a second time (buffer 7.0.0-alpha09)
